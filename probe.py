@@ -210,11 +210,15 @@ def summarize(text: str, metadata: dict) -> dict:
               f'{{"summary": "...", "tags": ["тег1", "тег2", "тег3"]}}')
     try:
         resp = client.messages.create(
-            model="claude-3-5-haiku-20241022",
+            model="claude-haiku-5-5",
             max_tokens=500,
             messages=[{"role": "user", "content": prompt}],
         )
-        text_resp = resp.content[0].text
+        text_resp = ""
+        for block in resp.content:
+            if hasattr(block, "text"):
+                text_resp = block.text
+                break
         # extract JSON from response (Claude may wrap in ```json)
         text_resp = text_resp.strip()
         if text_resp.startswith("```"):
@@ -301,9 +305,9 @@ def process_one(url: str, model_size: str, temp_dir: Path, has_key: bool) -> dic
 def main():
     parser = argparse.ArgumentParser(description="Macalla probe")
     parser.add_argument("links_file", help="Path to file with one URL per line")
-    parser.add_argument("--model", default="medium",
+    parser.add_argument("--model", default="base",
                         choices=["tiny", "base", "small", "medium"],
-                        help="Whisper model size (default: medium)")
+                        help="Whisper model size (default: base)")
     parser.add_argument("--json-out", type=Path, default=None,
                         help="Save full results as JSON file")
     args = parser.parse_args()
