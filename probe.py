@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,18 @@ import time
 from pathlib import Path
 
 
+
+
+def load_dotenv(path: Path = Path(".env")) -> None:
+    """Set VARS from .env into os.environ if not already set. ~6 lines, no dep."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        os.environ.setdefault(key.strip(), val.strip())
 
 
 def load_links(path: str) -> list[str]:
@@ -53,37 +66,100 @@ def download_video(url: str, out: Path, timeout: int = 60) -> bool:
 
 
 def download_video_playwright(url: str, out: Path, timeout: int = 90) -> bool:
-    """Playwright fallback: open page, grab video URL."""
+    """Playwright fallback. Tries several strategies to grab video from page."""
     from playwright.sync_api import sync_playwright
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            page = browser.new_page()
-            page.goto(url, timeout=timeout * 1000)
-            # wait a bit for video element
-            time.sleep(3)
-            # try <video src> or data-url in page source
-            video_els = page.query_selector_all("video")
+            context = browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                           "AppleWebKit/537.36 (KHTML, like Gecko) "
+                           "Chrome/150.0.0.0 Safari/537.36",
+                viewport={"width": 1280, "height": 720})
+            page = context.new_page()
+
+            try:
+                page.goto(url, timeout=timeout * 1000, wait_until="domcontentloaded")
+            except Exception:
+                browser.close()
+                return False
+
+            # wait for video element to populate
+            try:
+                page.wait_for_selector("video[src], video[data-src]", timeout=10_000)
+            except Exception:
+                pass
+            time.sleep(1)
+
             video_url = None
-            for el in video_els:
-                src = el.get_attribute("src")
-                if src:
-                    video_url = src
+
+            # Strategy 1: <video src="...">
+            for el in page.query_selector_all("video"):
+                for attr in ("src", "data-src", "data-url", "data-video-url"):
+                    val = el.get_attribute(attr)
+                    if val and val.startswith("http"):
+                        video_url = val
+                        break
+                if video_url:
                     break
+
+            # Strategy 2: JSON data in scripts with video_url
             if not video_url:
-                # try to find a download link
-                import re
-                text = page.content()
-                match = re.search(r'(https?[^"\'\\]+\.mp4[^"\'\\]*)', text)
-                if match:
-                    video_url = match.group(1)
-            if video_url:
-                import urllib.request
-                urllib.request.urlretrieve(video_url, out)
+                import re as _re
+                for script in page.query_selector_all("script"):
+                    text = script.inner_text()
+                    for m in _re.finditer(r'("video_url"\s*:\s*")(https?[^"]+)', text):
+                        video_url = m.group(2)
+                        break
+                    for m in _re.finditer(r'("playAddr"\s*:\s*")(https?[^"]+)', text):
+                        video_url = m.group(2)
+                        break
+                    for m in _re.finditer(r'("url"\s*:\s*")(https?[^"]+video[^"]+)', text):
+                        video_url = m.group(2)
+                        break
+                    if video_url:
+                        break
+
+            # Strategy 3: any mp4/m3u8 URL in the whole page
+            if not video_url:
+                html = page.content()
+                for m in _re.finditer(r'(https?[^"\'\\\s<>]+\.(mp4|m3u8)[^"\'\\\s<>]*)',
+                                     html):
+                    video_url = m.group(1)
+                    break
+
+            # Strategy 4: try page.evaluate to extract from TikTok data
+            if not video_url:
+                try:
+                    data = page.evaluate("""() => {
+                        const el = document.querySelector('video');
+                        if (el && el.src) return el.src;
+                        const els = document.querySelectorAll('[data-video-url]');
+                        if (els.length) return els[0].getAttribute('data-video-url');
+                        return null;
+                    }""")
+                    if data:
+                        video_url = data
+                except Exception:
+                    pass
+
+            if not video_url:
+                browser.close()
+                return False
+
+            # download from found URL
+            import urllib.request as _ur
+            try:
+                ua = page.evaluate("() => navigator.userAgent")
+                req = _ur.Request(video_url, headers={"User-Agent": ua})
+                with _ur.urlopen(req, timeout=timeout) as src, open(out, "wb") as dst:
+                    while chunk := src.read(8 * 1024 * 1024):
+                        dst.write(chunk)
                 browser.close()
                 return out.stat().st_size > 0
-            browser.close()
-            return False
+            except Exception:
+                browser.close()
+                return False
     except Exception:
         return False
 
@@ -136,7 +212,6 @@ def summarize(text: str, metadata: dict) -> dict:
         resp = client.messages.create(
             model="claude-3-5-haiku-20241022",
             max_tokens=500,
-            temperature=0.3,
             messages=[{"role": "user", "content": prompt}],
         )
         text_resp = resp.content[0].text
@@ -226,9 +301,11 @@ def process_one(url: str, model_size: str, temp_dir: Path, has_key: bool) -> dic
 def main():
     parser = argparse.ArgumentParser(description="Macalla probe")
     parser.add_argument("links_file", help="Path to file with one URL per line")
-    parser.add_argument("--model", default="base",
-                        choices=["tiny", "base", "small"],
-                        help="Whisper model size (default: base)")
+    parser.add_argument("--model", default="medium",
+                        choices=["tiny", "base", "small", "medium"],
+                        help="Whisper model size (default: medium)")
+    parser.add_argument("--json-out", type=Path, default=None,
+                        help="Save full results as JSON file")
     args = parser.parse_args()
 
     links = load_links(args.links_file)
@@ -236,9 +313,12 @@ def main():
         print("No links found.")
         sys.exit(1)
 
+    load_dotenv()
     has_key = bool(os.environ.get("ANTHROPIC_API_KEY"))
     print(f"Loaded {len(links)} links. Whisper: {args.model}. "
           f"Claude: {'✓' if has_key else '✗ (skipped — ключ не задан)'}")
+    if args.json_out:
+        print(f"Results → {args.json_out}")
     print("=" * 70)
 
     results = []
@@ -276,6 +356,11 @@ def main():
                 pause = 3 + (i % 3) * 2  # 3-9s
                 print(f"  Pause {pause}s...")
                 time.sleep(pause)
+
+    # Save JSON
+    if args.json_out:
+        args.json_out.write_text(
+            json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # Summary
     print("\n" + "=" * 70)
