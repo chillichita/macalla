@@ -1,0 +1,17 @@
+.venv/
+.venv
+.git/
+.gitignore
+.gitattributes
+.env
+links.txt
+results.json
+Requirements Document/
+__pycache__/
+*.pyc
+*.pyo
+hf_home/
+.DS_Store
+*.md
+probe.py
+requirements-probe.txt
