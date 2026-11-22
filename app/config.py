@@ -15,7 +15,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
 
     # API auth
-    api_key: str = "change-me"
+    api_key: str = ""  # empty only for the worker, which does not get it; the API refuses to start without it
+    api_url: str = "http://localhost:8000"  # used by the bot
+    allowed_user_ids: list[int] = []  # empty = deny everyone
+
+    # RQ
+    queue_name: str = "macalla-tasks"
 
     # Whisper
     whisper_model: str = "base"
