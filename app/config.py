@@ -3,10 +3,10 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     # Postgres
-    db_url: str = "postgresql+asyncpg://macalla:macalla@localhost:5432/macalla"
+    db_url: str = "postgresql+asyncpg://macalla:macalla@127.0.0.1:5432/macalla"
 
     # Redis
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://127.0.0.1:6379/0"
 
     # Telegram
     telegram_bot_token: str = ""

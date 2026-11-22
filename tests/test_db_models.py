@@ -25,7 +25,7 @@ def test_tables_and_columns():
 def test_unique_constraints_per_user():
     assert ("user_id", "url_hash") in unique_sets(T["videos"])
     assert ("user_id", "name") in unique_sets(T["tags"])
-    assert ("telegram_id",) in unique_sets(T["users"]) or T["users"].c.telegram_id.unique
+    assert T["users"].c.telegram_id.unique
 
 
 def test_check_constraints():
@@ -47,7 +47,7 @@ def test_types_and_defaults():
 def test_foreign_keys_cascade():
     fks = [fk for t in T.values() for fk in t.foreign_keys]
     assert len(fks) == 4  # videos.user_id, tags.user_id, video_tags.video_id, video_tags.tag_id
-    assert all(isinstance(fk.constraint, object) and fk.ondelete == "CASCADE" for fk in fks)
+    assert all(fk.ondelete == "CASCADE" for fk in fks)
 
 
 def test_naming_convention_and_indexes():

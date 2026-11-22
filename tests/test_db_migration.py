@@ -22,6 +22,11 @@ pytestmark = pytest.mark.docker
 SEARCH = "(coalesce(transcript,'') || ' ' || coalesce(ai_summary,'') || ' ' || coalesce(user_note,''))"
 
 
+def fast(u):
+    # Docker Desktop on Windows stalls every new connection until connect_timeout, then retries at once: cap it at libpq's minimum.
+    return u.update_query_dict({"connect_timeout": "2"})
+
+
 def hsh(c="a"):
     return c * 64
 
@@ -29,7 +34,7 @@ def hsh(c="a"):
 @pytest.fixture(scope="module")
 def dburl():
     base = make_url(settings.db_url).set(drivername="postgresql+psycopg")
-    admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    admin = create_engine(fast(base.set(database="postgres")), isolation_level="AUTOCOMMIT")
     name = f"macalla_test_{uuid.uuid4().hex[:8]}"
     try:
         with admin.connect() as c:
@@ -46,14 +51,14 @@ def dburl():
 def cfg(dburl):
     c = Config(str(ROOT / "alembic.ini"))
     c.set_main_option("script_location", str(ROOT / "migrations"))
-    c.set_main_option("sqlalchemy.url", dburl.render_as_string(hide_password=False).replace("%", "%%"))
+    c.set_main_option("sqlalchemy.url", fast(dburl).render_as_string(hide_password=False).replace("%", "%%"))
     return c
 
 
 @pytest.fixture(scope="module")
 def engine(dburl, cfg):
     command.upgrade(cfg, "head")
-    e = create_engine(dburl)
+    e = create_engine(fast(dburl))
     yield e
     e.dispose()
 
@@ -99,16 +104,38 @@ def test_duplicate_url_hash_per_user_fails(s):
         s.flush()
 
 
-def test_bad_status_and_hash_length_fail(s):
+@pytest.mark.parametrize("status", ["pending", "processing", "done", "error"])
+def test_valid_statuses_accepted(s, status):
     a = user(s)
-    s.add(Video(user_id=a.id, url_hash=hsh(), url="u", status="bogus"))
+    s.add(Video(user_id=a.id, url_hash=hsh(), url="u", status=status))
+    s.flush()
+
+
+@pytest.mark.parametrize("status", ["Done", "bogus", ""])
+def test_invalid_status_rejected(s, status):
+    a = user(s)
+    s.add(Video(user_id=a.id, url_hash=hsh(), url="u", status=status))
     with pytest.raises(DBAPIError):
         s.flush()
-    s.rollback()
+
+
+@pytest.mark.parametrize("n", [63, 65])
+def test_url_hash_must_be_64_chars(s, n):
     a = user(s)
-    s.add(Video(user_id=a.id, url_hash="short", url="u"))
+    s.add(Video(user_id=a.id, url_hash="a" * n, url="u"))
     with pytest.raises(DBAPIError):
         s.flush()
+
+
+def test_updated_at_moves_on_update(s):
+    a = user(s)
+    v = Video(user_id=a.id, url_hash=hsh(), url="u")
+    s.add(v)
+    s.commit()  # now() is the transaction start, so the update must be a new transaction
+    v.title = "changed"
+    s.commit()
+    s.refresh(v)
+    assert v.updated_at > v.created_at
 
 
 def test_defaults(s):
@@ -153,12 +180,28 @@ def test_search_uses_trigram_index(s):
     assert "Seq Scan" not in plan, plan
 
 
+def test_search_index_definition(s):
+    d = s.execute(text("select indexdef from pg_indexes where indexname = 'ix_videos_search_trgm'")).scalar().lower()
+    assert "using gin" in d and "gin_trgm_ops" in d
+    for col in ("transcript", "ai_summary", "user_note"):
+        assert col in d
+
+
 def test_sync_and_async_sessions_work(dburl, engine, monkeypatch):
     import app.db.session as sess
 
     u = dburl.render_as_string(hide_password=False)
     monkeypatch.setattr(sess.settings, "db_url", u.replace("+psycopg", "+asyncpg"))  # API-style URL; sync factory must adapt
     sess.get_sync_sessionmaker.cache_clear()
+    sess.get_async_sessionmaker.cache_clear()
+    try:
+        _check_sessions(sess, engine)
+    finally:  # cached engines must not outlive the throwaway database
+        sess.get_sync_sessionmaker.cache_clear()
+        sess.get_async_sessionmaker.cache_clear()
+
+
+def _check_sessions(sess, engine):
     with sess.get_sync_sessionmaker()() as ss:
         ss.add(User(telegram_id=111))
         ss.commit()
