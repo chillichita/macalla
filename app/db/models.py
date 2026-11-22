@@ -1,5 +1,96 @@
-from sqlalchemy.orm import DeclarativeBase
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, MetaData, String, Text,
+    UniqueConstraint, func, text,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+# Deterministic constraint names: Alembic can drop/alter them later.
+NAMING = {
+    "pk": "pk_%(table_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "ix": "ix_%(table_name)s_%(column_0_name)s",
+}
+
+# The 1.3 search query must use this exact expression to hit the index.
+SEARCH_EXPR = "(coalesce(transcript, '') || ' ' || coalesce(ai_summary, '') || ' ' || coalesce(user_note, ''))"
+
+TS = dict(type_=DateTime(timezone=True), server_default=func.now())
 
 
 class Base(DeclarativeBase):
-    pass
+    metadata = MetaData(naming_convention=NAMING)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    transcription_preset: Mapped[str] = mapped_column(String, server_default="local")
+    language: Mapped[str] = mapped_column(String, server_default="ru")
+    created_at: Mapped[datetime] = mapped_column(**TS)
+
+
+class Video(Base):
+    __tablename__ = "videos"
+    __table_args__ = (
+        UniqueConstraint("user_id", "url_hash"),
+        CheckConstraint("status in ('pending','processing','done','error')", name="status"),
+        CheckConstraint("char_length(url_hash) = 64", name="url_hash_len"),
+        Index("ix_videos_url_hash", "url_hash"),
+        Index("ix_videos_status", "status"),
+        Index("ix_videos_created_at", "created_at"),
+        Index(
+            "ix_videos_search_trgm", text(SEARCH_EXPR + " gin_trgm_ops"), postgresql_using="gin"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    url_hash: Mapped[str] = mapped_column(String(64))
+    url: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String, server_default="tiktok")
+    source_channel: Mapped[str | None] = mapped_column(String)
+    import_batch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    status: Mapped[str] = mapped_column(String, server_default="pending")
+    error_reason: Mapped[str | None] = mapped_column(Text)
+    retry_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    title: Mapped[str | None] = mapped_column(Text)
+    author: Mapped[str | None] = mapped_column(String)
+    duration_sec: Mapped[int | None] = mapped_column(Integer)
+    transcript: Mapped[str | None] = mapped_column(Text)
+    transcript_model: Mapped[str | None] = mapped_column(String)
+    language: Mapped[str | None] = mapped_column(String)
+    transcript_confidence: Mapped[float | None] = mapped_column(Float)
+    ai_summary: Mapped[str | None] = mapped_column(Text)
+    user_note: Mapped[str | None] = mapped_column(Text)
+    edited_by_user: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(**TS)
+    # ORM-level only; raw SQL updates do not bump it (shortcut: add a DB trigger if that matters).
+    updated_at: Mapped[datetime] = mapped_column(onupdate=func.now(), **TS)
+
+    tags = relationship("VideoTag", cascade="all, delete-orphan", passive_deletes=True)
+
+
+class Tag(Base):
+    __tablename__ = "tags"
+    __table_args__ = (UniqueConstraint("user_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String)
+
+
+class VideoTag(Base):
+    __tablename__ = "video_tags"
+    __table_args__ = (CheckConstraint("origin in ('ai','user')", name="origin"),)
+
+    video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True, index=True)
+    origin: Mapped[str] = mapped_column(String)
