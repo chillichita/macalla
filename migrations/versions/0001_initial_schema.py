@@ -79,12 +79,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(op.f('ix_video_tags_tag_id'), table_name='video_tags')
     op.drop_table('video_tags')
-    op.drop_index('ix_videos_url_hash', table_name='videos')
-    op.drop_index('ix_videos_status', table_name='videos')
-    op.drop_index('ix_videos_search_trgm', table_name='videos', postgresql_using='gin')
-    op.drop_index('ix_videos_created_at', table_name='videos')
     op.drop_table('videos')
     op.drop_table('tags')
     op.drop_table('users')

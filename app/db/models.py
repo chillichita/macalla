@@ -6,7 +6,7 @@ from sqlalchemy import (
     UniqueConstraint, func, text,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Deterministic constraint names: Alembic can drop/alter them later.
 NAMING = {
@@ -17,6 +17,8 @@ NAMING = {
     "ix": "ix_%(table_name)s_%(column_0_name)s",
 }
 
+# gin_trgm_ops stays inside the expression: SQLAlchemy ignores postgresql_ops for expressions, so
+# tests/test_db_migration.py::test_search_index_definition pins the real index instead of Alembic compare.
 # The 1.3 search query must use this exact expression to hit the index.
 SEARCH_EXPR = "(coalesce(transcript, '') || ' ' || coalesce(ai_summary, '') || ' ' || coalesce(user_note, ''))"
 
@@ -74,8 +76,6 @@ class Video(Base):
     created_at: Mapped[datetime] = mapped_column(**TS)
     # ORM-level only; raw SQL updates do not bump it (shortcut: add a DB trigger if that matters).
     updated_at: Mapped[datetime] = mapped_column(onupdate=func.now(), **TS)
-
-    tags = relationship("VideoTag", cascade="all, delete-orphan", passive_deletes=True)
 
 
 class Tag(Base):

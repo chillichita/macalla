@@ -173,6 +173,26 @@ def test_tags_unique_and_cascade(s):
         assert s.execute(text(f"select count(*) from {t}")).scalar() == 0
 
 
+@pytest.mark.parametrize("origin", ["ai", "user"])
+def test_valid_tag_origins_accepted(s, origin):
+    a = user(s)
+    v = Video(user_id=a.id, url_hash=hsh(), url="u")
+    s.add(v)
+    s.flush()
+    tid = s.execute(text("insert into tags(user_id,name) values (:u,'t') returning id"), {"u": a.id}).scalar()
+    s.execute(text("insert into video_tags values (:v,:t,:o)"), {"v": v.id, "t": tid, "o": origin})
+
+
+def test_invalid_tag_origin_rejected(s):
+    a = user(s)
+    v = Video(user_id=a.id, url_hash=hsh(), url="u")
+    s.add(v)
+    s.flush()
+    tid = s.execute(text("insert into tags(user_id,name) values (:u,'t') returning id"), {"u": a.id}).scalar()
+    with pytest.raises(IntegrityError):
+        s.execute(text("insert into video_tags values (:v,:t,'robot')"), {"v": v.id, "t": tid})
+
+
 def test_search_uses_trigram_index(s):
     s.execute(text("SET LOCAL enable_seqscan = off"))
     plan = "\n".join(r[0] for r in s.execute(text(f"EXPLAIN SELECT id FROM videos WHERE {SEARCH} % 'привет'")))
@@ -190,6 +210,7 @@ def test_search_index_definition(s):
 def test_sync_and_async_sessions_work(dburl, engine, monkeypatch):
     import app.db.session as sess
 
+    monkeypatch.setenv("PGCONNECT_TIMEOUT", "2")  # libpq only; see fast()
     u = dburl.render_as_string(hide_password=False)
     monkeypatch.setattr(sess.settings, "db_url", u.replace("+psycopg", "+asyncpg"))  # API-style URL; sync factory must adapt
     sess.get_sync_sessionmaker.cache_clear()
