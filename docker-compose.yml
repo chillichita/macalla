@@ -1,12 +1,18 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: macalla
-      POSTGRES_PASSWORD: macalla
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       POSTGRES_DB: macalla
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -17,8 +23,8 @@ services:
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
+    restart: unless-stopped
+    logging: *logging
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -29,20 +35,41 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.api
+    restart: unless-stopped
+    logging: *logging
     ports:
-      - "8000:8000"
-    env_file: .env
+      - "127.0.0.1:8000:8000"
+    environment:
+      API_KEY: ${API_KEY:?set API_KEY in .env}
+      ALLOWED_USER_IDS: ${ALLOWED_USER_IDS:-[]}
+      DB_URL: postgresql+asyncpg://macalla:${DB_PASSWORD}@postgres:5432/macalla
+      REDIS_URL: redis://redis:6379/0
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   worker:
     build:
       context: .
       dockerfile: Dockerfile.worker
-    env_file: .env
+    restart: unless-stopped
+    logging: *logging
+    stop_grace_period: 60s
+    shm_size: 1gb # Chromium (Playwright fallback) crashes with the default 64MB /dev/shm
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+      QUEUE_NAME: macalla-tasks
+      DB_URL: postgresql+psycopg://macalla:${DB_PASSWORD}@postgres:5432/macalla # sync driver
+      REDIS_URL: redis://redis:6379/0
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,15 +77,22 @@ services:
         condition: service_healthy
     # Whisper model download, slow first start
     volumes:
-      - hf_cache:/root/.cache/huggingface
+      - hf_cache:/home/app/.cache/huggingface
 
   bot:
     build:
       context: .
       dockerfile: Dockerfile.bot
-    env_file: .env
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      API_KEY: ${API_KEY}
+      API_URL: http://api:8000
+      ALLOWED_USER_IDS: ${ALLOWED_USER_IDS:-[]}
+      REDIS_URL: redis://redis:6379/0
     depends_on:
-      redis:
+      api:
         condition: service_healthy
 
 volumes:
