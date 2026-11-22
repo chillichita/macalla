@@ -1,0 +1,37 @@
+import pytest
+
+from app.config import Settings
+
+
+def make(monkeypatch, **env):
+    for k in ("API_KEY", "ALLOWED_USER_IDS", "QUEUE_NAME", "API_URL"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    return Settings(_env_file=None)  # never read the real .env
+
+
+def test_api_refuses_to_start_without_api_key(monkeypatch):
+    import importlib
+
+    import app.api.main as main
+
+    monkeypatch.setattr(main.settings, "api_key", "")
+    with pytest.raises(RuntimeError, match="API_KEY"):
+        importlib.reload(main)
+    monkeypatch.undo()
+    importlib.reload(main)  # leave the module in a good state
+
+
+def test_allowed_user_ids_default_denies_everyone(monkeypatch):
+    assert make(monkeypatch, API_KEY="k").allowed_user_ids == []
+
+
+def test_allowed_user_ids_parses_json_list(monkeypatch):
+    assert make(monkeypatch, API_KEY="k", ALLOWED_USER_IDS="[1,2]").allowed_user_ids == [1, 2]
+
+
+def test_queue_name_default(monkeypatch):
+    s = make(monkeypatch, API_KEY="k")
+    assert s.queue_name == "macalla-tasks"
+    assert s.api_url == "http://localhost:8000"
