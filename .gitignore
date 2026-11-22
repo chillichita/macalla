@@ -7,3 +7,5 @@ hf_home/
 links.txt
 results.json
 Requirements Document/
+.vscode/
+verify_*.log
