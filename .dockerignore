@@ -15,3 +15,8 @@ hf_home/
 *.md
 probe.py
 requirements-probe.txt
+work docs/
+*.log
+.claude/
+.env.*
+docker-compose*.yml
