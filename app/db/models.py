@@ -94,3 +94,5 @@ class VideoTag(Base):
     video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), primary_key=True)
     tag_id: Mapped[int] = mapped_column(ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True, index=True)
     origin: Mapped[str] = mapped_column(String)
+    # AI link the user removed: kept so a worker re-run does not add it again
+    removed: Mapped[bool] = mapped_column(Boolean, server_default="false")
