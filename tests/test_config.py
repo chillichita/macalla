@@ -35,3 +35,8 @@ def test_queue_name_default(monkeypatch):
     s = make(monkeypatch, API_KEY="k")
     assert s.queue_name == "macalla-tasks"
     assert s.api_url == "http://localhost:8000"
+
+
+def test_pipeline_limits_defaults(monkeypatch):
+    s = make(monkeypatch, API_KEY="k")
+    assert (s.max_duration_sec, s.max_filesize_mb, s.llm_max_input_chars, s.ffmpeg_timeout) == (1800, 500, 20000, 120)

@@ -36,12 +36,17 @@ class Settings(BaseSettings):
     download_concurrency: int = 2
     download_timeout: int = 60
 
+    max_duration_sec: int = 1800
+    max_filesize_mb: int = 500
+    ffmpeg_timeout: int = 120
+
     # Transcribe
     transcribe_timeout: int = 300
 
     # LLM
     llm_model: str = "claude-haiku-5-5"
     llm_timeout: int = 30
+    llm_max_input_chars: int = 20000  # transcript is cut for the prompt only; the DB keeps it whole
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
