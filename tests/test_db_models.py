@@ -1,5 +1,5 @@
 """Step 1.2 static checks: models and session factories, no database needed."""
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, UniqueConstraint
 
 from app.db.models import Base
 
@@ -19,7 +19,14 @@ def test_tables_and_columns():
     } == set(T["videos"].c.keys())
     assert {"id", "telegram_id", "transcription_preset", "language", "created_at"} == set(T["users"].c.keys())
     assert {"id", "user_id", "name"} == set(T["tags"].c.keys())
-    assert {"video_id", "tag_id", "origin"} == set(T["video_tags"].c.keys())  # no ai_tags column on videos
+    # step 1.3 (migration 0002) adds `removed`; still no ai_tags column on videos
+    assert {"video_id", "tag_id", "origin", "removed"} == set(T["video_tags"].c.keys())
+
+
+def test_video_tags_removed_is_not_null_boolean_default_false():
+    col = T["video_tags"].c.removed
+    assert isinstance(col.type, Boolean) and col.nullable is False
+    assert col.server_default is not None and "false" in str(col.server_default.arg).lower()
 
 
 def test_unique_constraints_per_user():
