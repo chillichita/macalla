@@ -27,6 +27,8 @@ class Settings(BaseSettings):
 
     # Rate limits
     api_rate_limit: int = 10  # POST /api/links per minute
+    auth_fail_limit: int = 10  # failed X-Api-Key attempts per minute per client IP, then 429; 0 = off
+    docs_enabled: bool = False  # /docs, /redoc, /openapi.json (dev only: DOCS_ENABLED=true)
 
     # TikTok download
     download_delay_min: int = 3

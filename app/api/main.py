@@ -1,11 +1,19 @@
 from fastapi import FastAPI
 
+from app.api import errors
+from app.api.routes import router
 from app.config import settings
 
 if not settings.api_key:
     raise RuntimeError("API_KEY is not set")
 
-app = FastAPI(title="Macalla API", version="0.1.0")
+docs = settings.docs_enabled or None  # None switches the page off
+app = FastAPI(
+    title="Macalla API", version="0.1.0",
+    docs_url="/docs" if docs else None, redoc_url="/redoc" if docs else None, openapi_url="/openapi.json" if docs else None,
+)
+errors.register(app)
+app.include_router(router)
 
 
 @app.get("/health")
