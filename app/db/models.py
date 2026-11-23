@@ -34,7 +34,7 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True)
-    transcription_preset: Mapped[str] = mapped_column(String, server_default="local")
+    transcription_preset: Mapped[str] = mapped_column(String, server_default="economy")
     language: Mapped[str] = mapped_column(String, server_default="ru")
     created_at: Mapped[datetime] = mapped_column(**TS)
 

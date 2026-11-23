@@ -19,7 +19,7 @@ def upgrade() -> None:
     op.create_table('users',
     sa.Column('id', sa.Integer(), nullable=False),
     sa.Column('telegram_id', sa.BigInteger(), nullable=False),
-    sa.Column('transcription_preset', sa.String(), server_default='local', nullable=False),
+    sa.Column('transcription_preset', sa.String(), server_default='economy', nullable=False),
     sa.Column('language', sa.String(), server_default='ru', nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_users')),

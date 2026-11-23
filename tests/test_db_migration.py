@@ -147,6 +147,7 @@ def test_defaults(s):
     s.refresh(a)
     assert v.status == "pending" and v.retry_count == 0 and v.edited_by_user is False
     assert a.language == "ru" and v.created_at is not None
+    assert a.transcription_preset == "economy"  # ТЗ: stage 1 preset "Economy" (local Whisper)
     big = User(telegram_id=9_000_000_000)  # > int32
     s.add(big)
     s.flush()
