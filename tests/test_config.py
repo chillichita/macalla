@@ -40,3 +40,15 @@ def test_queue_name_default(monkeypatch):
 def test_pipeline_limits_defaults(monkeypatch):
     s = make(monkeypatch, API_KEY="k")
     assert (s.max_duration_sec, s.max_filesize_mb, s.llm_max_input_chars, s.ffmpeg_timeout) == (1800, 500, 20000, 120)
+
+
+def test_job_timeout_covers_sum_of_pipeline_stages(monkeypatch):
+    s = make(monkeypatch, API_KEY="k")
+    stages = 2 * s.download_timeout + s.ffmpeg_timeout + s.transcribe_timeout + s.llm_timeout + s.download_delay_max
+    assert s.job_timeout >= stages
+
+
+def test_job_retry_intervals_is_non_empty_list_of_non_negative_ints(monkeypatch):
+    iv = make(monkeypatch, API_KEY="k").job_retry_intervals
+    assert isinstance(iv, list) and iv
+    assert all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in iv)

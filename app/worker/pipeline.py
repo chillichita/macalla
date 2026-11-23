@@ -5,6 +5,7 @@ Errors carry only a short code (it goes to videos.error_reason): never URLs, pat
 import json
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, Callable
@@ -15,6 +16,7 @@ from app.config import settings
 from app.shared.tags import MAX_TAG_LEN, normalize_tags
 
 ERROR_CODES = {"download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "llm_error", "internal_error"}
+TRANSIENT = {"download_failed", "transcribe_failed", "llm_error"}  # worth an RQ retry
 NO_SPEECH = "no_speech"  # flag in error_reason of a done video, not an error
 AI_TAGS_MAX = 5
 NO_SPEECH_PROB = 0.6
@@ -41,6 +43,7 @@ class PipelineError(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
+        self.transient = code in TRANSIENT
 
 
 class Summary(BaseModel):
@@ -110,17 +113,28 @@ def extract_audio(video: Path, audio: Path) -> None:
         raise PipelineError("audio_failed")
 
 
-def transcribe(audio: Path) -> tuple[str, str | None]:
-    """Returns ("", language) when there is no speech (VAD, no_speech_prob, minimum length)."""
+def _whisper(audio: Path, out: dict) -> None:
     try:
         from faster_whisper import WhisperModel
 
         model = WhisperModel(settings.whisper_model, device="cpu", compute_type="int8")
         segments, info = model.transcribe(str(audio), language=None, beam_size=3, vad_filter=True)
         text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < NO_SPEECH_PROB).strip()
-        language = getattr(info, "language", None)
+        out["res"] = (text, getattr(info, "language", None))
     except Exception:
-        raise PipelineError("transcribe_failed") from None
+        pass
+
+
+def transcribe(audio: Path) -> tuple[str, str | None]:
+    """Returns ("", language) when there is no speech (VAD, no_speech_prob, minimum length)."""
+    out: dict = {}
+    t = threading.Thread(target=_whisper, args=(audio, out), daemon=True)
+    t.start()
+    t.join(settings.transcribe_timeout)
+    # shortcut: the hung thread is not killed; the RQ work-horse (one fork per job) exits and takes it along
+    if "res" not in out:
+        raise PipelineError("transcribe_failed")
+    text, language = out["res"]
     return (text if len(text) >= MIN_TRANSCRIPT_CHARS else ""), language
 
 
@@ -150,8 +164,11 @@ def summarize(transcript: str, meta: dict, existing_tags: list[str]) -> Summary:
         raise PipelineError("llm_error") from None
 
 
-def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineResult], None] | None = None) -> PipelineResult:
+def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineResult], None] | None = None,
+        pace: Callable[[], None] | None = None) -> PipelineResult:
     with tempfile.TemporaryDirectory(prefix="macalla_") as tmp:  # removed on any outcome
+        if pace:
+            pace()  # shared pause between TikTok requests
         info = fetch_info(url)
         video, audio = Path(tmp) / "v.mp4", Path(tmp) / "a.mp3"
         download(url, video)

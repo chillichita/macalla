@@ -1,12 +1,15 @@
 """RQ worker tasks — video processing (step 1.4-A)."""
 import logging
 
+from redis.exceptions import LockError
+from rq import get_current_job
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import Tag, Video, VideoTag
 from app.db.session import get_sync_sessionmaker
 from app.shared.tags import MAX_TAGS_PER_VIDEO
+from app.worker.infra import get_redis, pace_download, video_lock
 from app.worker.pipeline import NO_SPEECH, PipelineError, PipelineResult, run
 
 log = logging.getLogger(__name__)
@@ -32,6 +35,25 @@ def _processing(video_id: int):
 
 
 def process_video(video_id: int) -> None:
+    """Under a per-video Redis lock: a duplicate job exits at once while the first one works."""
+    with get_sync_sessionmaker().begin() as s:
+        key = s.execute(select(Video.user_id, Video.url_hash).where(Video.id == video_id)).first()
+    if not key:  # deleted
+        return
+    r = get_redis()
+    lock = video_lock(r, *key)
+    if not lock.acquire():
+        return
+    try:
+        _process(video_id, r)
+    finally:
+        try:
+            lock.release()
+        except LockError:  # TTL ran out meanwhile
+            pass
+
+
+def _process(video_id: int, r) -> None:
     """Download → transcribe → summarize → save. Failures are written as status='error' + a short code."""
     Session = get_sync_sessionmaker()
     with Session.begin() as s:
@@ -53,11 +75,14 @@ def process_video(video_id: int) -> None:
                 language=p.language, transcript_model=p.transcript_model))
 
     try:
-        res = run(url, existing, on_transcript=save_partial)
+        res = run(url, existing, on_transcript=save_partial, pace=lambda: pace_download(r))
     except Exception as e:
         code = e.code if isinstance(e, PipelineError) else "internal_error"
         if code == "internal_error":
             log.error("video %s failed: %s", video_id, type(e).__name__)  # type only: text may hold paths and URLs
+        job = get_current_job()
+        if isinstance(e, PipelineError) and e.transient and job and job.retries_left:
+            raise  # RQ retries with backoff; the row stays 'processing'
         with Session.begin() as s:
             s.execute(update(Video).where(*_processing(video_id)).values(status="error", error_reason=code))
         return

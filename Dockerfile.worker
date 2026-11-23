@@ -19,4 +19,4 @@ RUN mkdir -p /home/app/.cache/huggingface && chown -R app:app /home/app/.cache
 COPY --chown=app:app app ./app
 USER app
 # exec so rq is PID 1 and receives SIGTERM (graceful stop)
-CMD ["sh", "-c", "exec rq worker --url \"$REDIS_URL\" \"$QUEUE_NAME\""]
+CMD ["sh", "-c", "exec rq worker --with-scheduler --url \"$REDIS_URL\" \"$QUEUE_NAME\""]

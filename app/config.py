@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     max_filesize_mb: int = 500
     ffmpeg_timeout: int = 120
 
+    # RQ job: covers download x2 + ffmpeg + whisper + LLM + pacing with margin; retries back off by these intervals (seconds)
+    job_timeout: int = 900
+    job_retry_intervals: list[int] = [30, 120, 480]
+
     # Transcribe
     transcribe_timeout: int = 300
 

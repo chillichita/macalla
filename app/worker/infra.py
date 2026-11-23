@@ -1,0 +1,31 @@
+"""Redis helpers of the worker: lock per video and shared pause between downloads (step 1.4-B)."""
+import math
+import random
+import time
+
+from redis import Redis
+from redis.lock import Lock
+
+from app.config import settings
+
+PACE_KEY = "macalla:pace"
+
+
+def get_redis() -> Redis:
+    return Redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=5)
+
+
+def video_lock(r, user_id: int, url_hash: str) -> Lock:
+    # user_id in the key: the row is unique per (user_id, url_hash); another user's job for the same link must not be skipped
+    return Lock(r, f"macalla:lock:{user_id}:{url_hash}", timeout=settings.job_timeout, blocking=False)
+
+
+def pace_download(r=None, sleep=time.sleep, uniform=random.uniform) -> None:
+    """Waits until no other download started within its random pause (3-10 s), then claims the next pause."""
+    r = r or get_redis()
+    deadline = time.monotonic() + settings.download_delay_max + 5  # a stuck key must not block forever
+    while True:
+        pause = uniform(settings.download_delay_min, settings.download_delay_max)
+        if r.set(PACE_KEY, 1, ex=math.ceil(pause), nx=True) or time.monotonic() >= deadline:
+            return
+        sleep(0.5)

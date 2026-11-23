@@ -10,13 +10,13 @@ from app.api.deps import current_user, get_queue, get_resolver, get_session, rat
 from app.api.errors import ApiError
 from app.api.urls import validate_and_hash
 from app.db.models import SEARCH_EXPR, Tag, User, Video, VideoTag
+from app.shared.jobs import enqueue_video
 from app.shared.schemas import LinkCreate, LinkResult, NotePatch, TagsPatch, VideoList, VideoOut
 from app.shared.tags import MAX_TAG_LEN, MAX_TAGS_PER_VIDEO, normalize_tags
 
 log = logging.getLogger("macalla.api")
 router = APIRouter()
 
-JOB = "app.worker.tasks.process_video"  # by name: the API image does not import worker dependencies
 MAX_RETRIES = 3  # manual retries per video (retry_count); the worker's own automatic retries must not use this column
 MAX_QUERY_LEN, MAX_TAG_FILTERS = 200, 10
 
@@ -24,7 +24,7 @@ MAX_QUERY_LEN, MAX_TAG_FILTERS = 200, 10
 async def _enqueue(s: AsyncSession, queue, video_id: int) -> None:
     """After commit. On failure the row goes to error, so a repeated POST or /retry queues it again."""
     try:
-        await asyncio.to_thread(queue.enqueue, JOB, video_id)
+        await asyncio.to_thread(enqueue_video, queue, video_id)
     except Exception as e:
         log.warning("enqueue failed for video %s: %s", video_id, type(e).__name__)
         await s.execute(update(Video).where(Video.id == video_id).values(status="error", error_reason="queue_unavailable"))
