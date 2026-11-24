@@ -112,7 +112,7 @@ def test_stale_after_is_job_timeout_plus_longest_retry_interval(monkeypatch):
     monkeypatch.setattr(settings, "job_timeout", 100)
     monkeypatch.setattr(settings, "job_retry_intervals", [10, 50])
 
-    assert stale_after() == 150
+    assert stale_after() == 750
 
 
 def test_stale_after_picks_max_not_last_interval(monkeypatch):
@@ -122,11 +122,11 @@ def test_stale_after_picks_max_not_last_interval(monkeypatch):
     monkeypatch.setattr(settings, "job_timeout", 100)
     monkeypatch.setattr(settings, "job_retry_intervals", [50, 10])
 
-    assert stale_after() == 150
+    assert stale_after() == 750
 
 
 def test_stale_after_defaults_match_settings():
     from app.config import settings
     from app.worker.requeue import stale_after
 
-    assert stale_after() == settings.job_timeout + max(settings.job_retry_intervals)
+    assert stale_after() == settings.job_timeout + max(settings.job_retry_intervals) + 600

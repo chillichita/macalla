@@ -6,7 +6,7 @@ from test_worker_tasks import TG_A, TG_B, Db, db  # noqa: F401  (db is a fixture
 
 pytestmark = pytest.mark.docker
 
-OLD = "1 hour"  # > stale_after (default 1380 s)
+OLD = "3 hours"  # > stale_after (default 5080 s)
 YOUNG = "1 minute"
 
 
@@ -45,7 +45,9 @@ def test_requeue_stale_old_active_row_is_enqueued_once_with_policy(db, status):
     assert n == 1 and len(q.jobs) == 1
     func, args, kw = q.jobs[0]
     assert args == (vid,)
-    assert kw["job_timeout"] == 900
+    from app.config import settings
+
+    assert kw["job_timeout"] == settings.job_timeout
     assert isinstance(kw["retry"], Retry) and kw["retry"].intervals == [30, 120, 480]
 
 

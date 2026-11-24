@@ -1,4 +1,4 @@
-"""On worker start: queue again rows that have no live job (API died between commit and enqueue, worker crashed)."""
+"""On worker start and every 10 min: queue again rows that have no live job (API died between commit and enqueue, worker crashed)."""
 import logging
 from datetime import timedelta
 
@@ -12,11 +12,12 @@ from app.shared.jobs import enqueue_video
 from app.worker.infra import get_redis
 
 log = logging.getLogger(__name__)
+STALE_MARGIN = 600
 
 
 def stale_after() -> int:
-    # last attempt (job_timeout) plus the longest RQ backoff wait: a younger row may still have a live job
-    return settings.job_timeout + max(settings.job_retry_intervals, default=0)
+    # last attempt (job_timeout) plus the longest RQ backoff wait plus a queue-wait margin: a younger row may still have a live job
+    return settings.job_timeout + max(settings.job_retry_intervals, default=0) + STALE_MARGIN
 
 
 def requeue_stale(queue=None) -> int:
