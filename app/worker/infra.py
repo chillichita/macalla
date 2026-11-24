@@ -29,3 +29,14 @@ def pace_download(r=None, sleep=time.sleep, uniform=random.uniform) -> None:
         if r.set(PACE_KEY, 1, ex=math.ceil(pause), nx=True) or time.monotonic() >= deadline:
             return
         sleep(0.5)
+
+
+EVENT_VERSION = "1"
+
+
+def publish_event(r, video_id: int, user_id: int, telegram_id: int, status: str, error_reason: str | None) -> None:
+    """Final status of a video for the bot. No URL or text: the bot fetches the card from the API."""
+    r.xadd(settings.events_stream, {
+        "schema_version": EVENT_VERSION, "event": "video_finished", "video_id": str(video_id), "user_id": str(user_id),
+        "telegram_id": str(telegram_id), "status": status, "error_reason": error_reason or ""},
+        maxlen=settings.events_maxlen, approximate=True)

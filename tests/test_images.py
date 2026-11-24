@@ -55,6 +55,12 @@ def test_worker_cmd_reads_env_and_execs():
     assert "exec rq worker" in cmd and "$REDIS_URL" in cmd and "$QUEUE_NAME" in cmd
 
 
+def test_worker_cmd_runs_requeue_before_exec_rq_worker_with_scheduler():
+    cmd = lines("Dockerfile.worker")[-1]
+    assert "python -m app.worker.requeue" in cmd and "--with-scheduler" in cmd
+    assert cmd.index("python -m app.worker.requeue") < cmd.index("exec rq worker")
+
+
 def test_requirements_split():
     for kind in ["common", *KINDS]:
         assert (ROOT / f"requirements-{kind}.txt").exists()

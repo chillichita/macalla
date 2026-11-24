@@ -6,10 +6,10 @@ from rq import get_current_job
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from app.db.models import Tag, Video, VideoTag
+from app.db.models import Tag, User, Video, VideoTag
 from app.db.session import get_sync_sessionmaker
 from app.shared.tags import MAX_TAGS_PER_VIDEO
-from app.worker.infra import get_redis, pace_download, video_lock
+from app.worker.infra import get_redis, pace_download, publish_event, video_lock
 from app.worker.pipeline import NO_SPEECH, PipelineError, PipelineResult, run
 
 log = logging.getLogger(__name__)
@@ -37,15 +37,22 @@ def _processing(video_id: int):
 def process_video(video_id: int) -> None:
     """Under a per-video Redis lock: a duplicate job exits at once while the first one works."""
     with get_sync_sessionmaker().begin() as s:
-        key = s.execute(select(Video.user_id, Video.url_hash).where(Video.id == video_id)).first()
+        key = s.execute(select(Video.user_id, Video.url_hash, User.telegram_id)
+                        .join(User, User.id == Video.user_id).where(Video.id == video_id)).first()
     if not key:  # deleted
         return
+    user_id, url_hash, telegram_id = key
     r = get_redis()
-    lock = video_lock(r, *key)
+    lock = video_lock(r, user_id, url_hash)
     if not lock.acquire():
         return
     try:
-        _process(video_id, r)
+        final = _process(video_id, r)
+        if final:  # after commit; a lost event must not change the job result
+            try:
+                publish_event(r, video_id, user_id, telegram_id, *final)
+            except Exception as e:
+                log.warning("event for video %s not published: %s", video_id, type(e).__name__)
     finally:
         try:
             lock.release()
@@ -53,7 +60,7 @@ def process_video(video_id: int) -> None:
             pass
 
 
-def _process(video_id: int, r) -> None:
+def _process(video_id: int, r) -> tuple[str, str | None] | None:
     """Download → transcribe → summarize → save. Failures are written as status='error' + a short code."""
     Session = get_sync_sessionmaker()
     with Session.begin() as s:
@@ -84,8 +91,9 @@ def _process(video_id: int, r) -> None:
         if isinstance(e, PipelineError) and e.transient and job and job.retries_left:
             raise  # RQ retries with backoff; the row stays 'processing'
         with Session.begin() as s:
-            s.execute(update(Video).where(*_processing(video_id)).values(status="error", error_reason=code))
-        return
+            hit = s.execute(update(Video).where(*_processing(video_id)).values(
+                status="error", error_reason=code).returning(Video.id)).first()
+        return ("error", code) if hit else None
 
     with Session.begin() as s:
         row = s.execute(update(Video).where(*_processing(video_id)).values(
@@ -94,3 +102,4 @@ def _process(video_id: int, r) -> None:
             transcript_model=res.transcript_model, ai_summary=res.summary).returning(Video.edited_by_user)).first()
         if row and not row[0]:  # row is None: deleted meanwhile, write nothing
             attach_ai_tags(s, video_id, user_id, res.tags)
+    return ("done", NO_SPEECH if res.no_speech else None) if row else None

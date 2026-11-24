@@ -65,3 +65,22 @@ class FakeLockRedis:
             __call__ = staticmethod(run)
 
         return Script()
+
+
+class FakeStreamRedis(FakeLockRedis):
+    """Step 1.4-C: adds xadd. xadds holds (stream, fields, kwargs); `before_xadd` runs first (may raise or inspect the DB);
+    `xadd_error` makes xadd raise like a broken Redis."""
+
+    def __init__(self):
+        super().__init__()
+        self.xadds: list[tuple] = []
+        self.xadd_error: BaseException | None = None
+        self.before_xadd = None
+
+    def xadd(self, name, fields, id="*", maxlen=None, approximate=True, **kw):
+        if self.before_xadd:
+            self.before_xadd()
+        if self.xadd_error is not None:
+            raise self.xadd_error
+        self.xadds.append((name, dict(fields), {"maxlen": maxlen, "approximate": approximate}))
+        return b"1-0"

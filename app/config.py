@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     job_timeout: int = 900
     job_retry_intervals: list[int] = [30, 120, 480]
 
+    # Redis Stream with finished-video events (read by the bot, step 1.5)
+    events_stream: str = "macalla:events"
+    events_maxlen: int = 10000
+
     # Transcribe
     transcribe_timeout: int = 300
 

@@ -52,3 +52,13 @@ def test_job_retry_intervals_is_non_empty_list_of_non_negative_ints(monkeypatch)
     iv = make(monkeypatch, API_KEY="k").job_retry_intervals
     assert isinstance(iv, list) and iv
     assert all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in iv)
+
+
+def test_events_stream_is_non_empty_string(monkeypatch):
+    s = make(monkeypatch, API_KEY="k")
+    assert isinstance(s.events_stream, str) and s.events_stream
+
+
+def test_events_maxlen_is_positive_int(monkeypatch):
+    s = make(monkeypatch, API_KEY="k")
+    assert isinstance(s.events_maxlen, int) and s.events_maxlen > 0
