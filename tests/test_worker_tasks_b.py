@@ -295,7 +295,9 @@ def test_process_video_lock_key_includes_owner_and_other_user_with_same_hash_is_
 def _policy(kw):
     from rq import Retry
 
-    assert kw["job_timeout"] == 900
+    from app.config import settings
+
+    assert kw["job_timeout"] == settings.job_timeout
     assert isinstance(kw["retry"], Retry) and kw["retry"].max == 3 and kw["retry"].intervals == [30, 120, 480]
 
 

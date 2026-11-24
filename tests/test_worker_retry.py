@@ -45,7 +45,9 @@ def test_enqueue_video_passes_timeout_and_retry_policy():
 
     ((func, args, kw),) = q.jobs
     assert func == JOB and args == (42,)
-    assert kw["job_timeout"] == 900
+    from app.config import settings
+
+    assert kw["job_timeout"] == settings.job_timeout
     assert isinstance(kw["retry"], Retry)
     assert kw["retry"].max == 3 and kw["retry"].intervals == [30, 120, 480]
 
@@ -85,8 +87,27 @@ def test_transcribe_hanging_whisper_raises_transcribe_failed_after_timeout(monke
     finally:
         release.set()
 
-    assert ei.value.code == "transcribe_failed"
+    assert ei.value.code == "transcribe_timeout" and not ei.value.transient
     assert 0.2 <= elapsed < 5
+
+
+def test_transcribe_timeout_grows_with_duration(monkeypatch):
+    class Slow:
+        def __init__(self, *a, **kw):
+            pass
+
+        def transcribe(self, *a, **kw):
+            time.sleep(0.5)
+            return iter([SimpleNamespace(text="Привет, это тестовая речь", no_speech_prob=0.0)]), SimpleNamespace(language="ru")
+
+    p = _fake_whisper(monkeypatch, Slow)
+    monkeypatch.setattr(p.settings, "transcribe_timeout", 0.1)
+
+    with pytest.raises(p.PipelineError):
+        p.transcribe(Path("audio.wav"))
+    text, _ = p.transcribe(Path("audio.wav"), duration=2)  # limit = max(0.1, 4)
+
+    assert text
 
 
 def test_transcribe_fast_whisper_returns_text_and_language(monkeypatch):

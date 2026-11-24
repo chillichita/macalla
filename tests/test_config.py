@@ -44,7 +44,7 @@ def test_pipeline_limits_defaults(monkeypatch):
 
 def test_job_timeout_covers_sum_of_pipeline_stages(monkeypatch):
     s = make(monkeypatch, API_KEY="k")
-    stages = 2 * s.download_timeout + s.ffmpeg_timeout + s.transcribe_timeout + s.llm_timeout + s.download_delay_max
+    stages = 2 * s.download_timeout + s.ffmpeg_timeout + max(s.transcribe_timeout, 2 * s.max_duration_sec) + s.llm_timeout + s.download_delay_max
     assert s.job_timeout >= stages
 
 

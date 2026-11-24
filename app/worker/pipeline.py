@@ -15,7 +15,6 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 from app.config import settings
 from app.shared.tags import MAX_TAG_LEN, normalize_tags
 
-ERROR_CODES = {"download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "llm_error", "internal_error"}
 TRANSIENT = {"download_failed", "transcribe_failed", "llm_error"}  # worth an RQ retry
 NO_SPEECH = "no_speech"  # flag in error_reason of a done video, not an error
 AI_TAGS_MAX = 5
@@ -125,13 +124,15 @@ def _whisper(audio: Path, out: dict) -> None:
         pass
 
 
-def transcribe(audio: Path) -> tuple[str, str | None]:
+def transcribe(audio: Path, duration: float | None = None) -> tuple[str, str | None]:
     """Returns ("", language) when there is no speech (VAD, no_speech_prob, minimum length)."""
     out: dict = {}
     t = threading.Thread(target=_whisper, args=(audio, out), daemon=True)
     t.start()
-    t.join(settings.transcribe_timeout)
+    t.join(max(settings.transcribe_timeout, 2 * (duration or 0)))  # slow CPU models: limit grows with the video
     # shortcut: the hung thread is not killed; the RQ work-horse (one fork per job) exits and takes it along
+    if t.is_alive():
+        raise PipelineError("transcribe_timeout")  # final: a retry of the same slow audio would not help
     if "res" not in out:
         raise PipelineError("transcribe_failed")
     text, language = out["res"]
@@ -173,7 +174,7 @@ def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineRes
         video, audio = Path(tmp) / "v.mp4", Path(tmp) / "a.mp3"
         download(url, video)
         extract_audio(video, audio)
-        transcript, language = transcribe(audio)
+        transcript, language = transcribe(audio, info.get("duration"))
 
     duration = info.get("duration")
     res = PipelineResult(

@@ -33,15 +33,14 @@ class Settings(BaseSettings):
     # TikTok download
     download_delay_min: int = 3
     download_delay_max: int = 10
-    download_concurrency: int = 2
     download_timeout: int = 60
 
     max_duration_sec: int = 1800
     max_filesize_mb: int = 500
     ffmpeg_timeout: int = 120
 
-    # RQ job: covers download x2 + ffmpeg + whisper + LLM + pacing with margin; retries back off by these intervals (seconds)
-    job_timeout: int = 900
+    # RQ job: covers download x2 + ffmpeg + whisper (up to 2 x max_duration_sec) + LLM + pacing; retries back off by these intervals (seconds)
+    job_timeout: int = 4000
     job_retry_intervals: list[int] = [30, 120, 480]
 
     # Redis Stream with finished-video events (read by the bot, step 1.5)

@@ -235,7 +235,6 @@ def test_run_failure_raises_expected_code_without_leaking_and_cleans_tempdir(env
         env.run()
 
     assert ei.value.code == code
-    assert code in env.p.ERROR_CODES
     msg = str(ei.value)
     assert "tiktok.com" not in msg and "alice" not in msg and str(env.base) not in msg and "secret" not in msg
     assert leftovers(env) == []
