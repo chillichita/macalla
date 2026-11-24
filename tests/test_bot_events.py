@@ -447,7 +447,11 @@ def test_main_runs_consumer_and_sweep_as_tasks_and_cancels_them_and_closes_every
             for _ in range(10):
                 await asyncio.sleep(0)  # let the background tasks start
 
-    from_url = classmethod(lambda cls, *a, **k: fake_r)
+    def _from_url(cls, *a, **k):
+        state["redis_kwargs"] = k
+        return fake_r
+
+    from_url = classmethod(_from_url)
     monkeypatch.setattr(settings, "telegram_bot_token", "123:token")
     monkeypatch.setattr(redis.asyncio.Redis, "from_url", from_url)
     monkeypatch.setattr(redis.asyncio, "from_url", lambda *a, **k: fake_r, raising=False)
@@ -464,6 +468,8 @@ def test_main_runs_consumer_and_sweep_as_tasks_and_cancels_them_and_closes_every
     assert sorted(state["cancelled"]) == ["consume", "sweep"]
     assert fake_r.closed is True
     assert state["api_closed"] is True and state["session_closed"] is True
+    # redis-py 8 defaults to socket_timeout=5, equal to XREADGROUP BLOCK 5000: every idle read would time out
+    assert state["redis_kwargs"]["socket_timeout"] > 5
 
 
 # --- B12: ApiClient additions -------------------------------------------------------------------

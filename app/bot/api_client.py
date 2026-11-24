@@ -49,6 +49,24 @@ class ApiClient:
     async def mark_notified(self, telegram_id: int, video_id: int) -> None:
         await self.request("POST", f"/api/videos/{video_id}/notified", telegram_id)
 
+    async def search(self, telegram_id: int, q: str, limit: int = 10) -> dict:
+        return await self.request("GET", "/api/videos", telegram_id, params={"q": q, "limit": limit})
+
+    async def list_videos(self, telegram_id: int, limit: int = 10) -> dict:
+        return await self.request("GET", "/api/videos", telegram_id, params={"limit": limit})
+
+    async def patch_tags(self, telegram_id: int, video_id: int, add: list[str], remove: list[str]) -> dict:
+        return await self.request("PATCH", f"/api/videos/{video_id}/tags", telegram_id, json={"add": add, "remove": remove})
+
+    async def patch_note(self, telegram_id: int, video_id: int, note: str | None) -> dict:
+        return await self.request("PATCH", f"/api/videos/{video_id}/note", telegram_id, json={"note": note})
+
+    async def delete_video(self, telegram_id: int, video_id: int) -> None:
+        await self.request("DELETE", f"/api/videos/{video_id}", telegram_id)
+
+    async def retry_video(self, telegram_id: int, video_id: int) -> dict:
+        return await self.request("POST", f"/api/videos/{video_id}/retry", telegram_id)
+
     async def close(self) -> None:
         if self._session is not None:
             await self._session.close()

@@ -9,6 +9,7 @@ from redis.asyncio import Redis
 
 from app.bot import events
 from app.bot.api_client import ApiClient
+from app.bot import commands
 from app.bot.handlers import router
 from app.config import settings
 
@@ -25,9 +26,10 @@ async def main() -> None:
     bot = Bot(settings.telegram_bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     api = ApiClient(settings.api_url, settings.api_key)
     dp = Dispatcher()
+    dp.include_router(commands.router)  # before handlers.router: its F.text would swallow the commands
     dp.include_router(router)
     dp["api"] = api
-    r = Redis.from_url(settings.redis_url, decode_responses=True)
+    r = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=30)  # redis-py 8 defaults to 5 s = the XREADGROUP BLOCK
     tasks = [asyncio.create_task(events.consume(bot, api, r)), asyncio.create_task(events.sweep_loop(bot, api))]
     try:
         await dp.start_polling(bot)

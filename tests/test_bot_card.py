@@ -68,13 +68,13 @@ def test_card_error_text_depends_on_reason_code():
 @pytest.mark.parametrize(
     "reason", ["download_failed", "transcribe_timeout", "llm_error", "queue_unavailable", "internal_error", "weird_code", "", None]
 )
-def test_card_error_never_contains_raw_reason_or_retry_command(reason):
+def test_card_error_never_contains_raw_reason_and_has_retry_hint(reason):
     text = card(make_video(7, status="error", error_reason=reason))
 
     assert text.startswith("❌")
     if reason:
         assert reason not in text
-    assert "/retry" not in text
+    assert "/retry 7" in text  # step 1.5-C: inverted from "no /retry"
 
 
 def test_card_error_hostile_reason_value_does_not_leak():
