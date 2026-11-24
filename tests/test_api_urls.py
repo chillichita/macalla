@@ -127,6 +127,20 @@ def test_validate_and_hash_short_link_matches_full_link_hash():
     assert url == FULL
 
 
+def test_validate_and_hash_short_link_to_empty_author_matches_full_link_hash():
+    # TikTok short links redirect to /@/video/<id>: no author in the path
+    def resolve(u):
+        return "https://www.tiktok.com/@/video/" + VID + "?_r=1&utm_source=short_fallback"
+
+    url, h = urls.validate_and_hash(SHORT, resolve=resolve)
+    assert h == EXPECTED_HASH
+    assert url == "https://www.tiktok.com/@_/video/" + VID
+
+
+def test_validate_and_hash_full_url_with_empty_author_is_accepted():
+    assert urls.validate_and_hash("https://www.tiktok.com/@/video/" + VID, resolve=no_network)[1] == EXPECTED_HASH
+
+
 def test_validate_and_hash_short_link_resolving_to_foreign_host_is_host_not_allowed():
     e = err(urls.validate_and_hash, SHORT, resolve=lambda u: "https://evil.example/@a/video/" + VID)
     assert (e.status, e.code) == (422, "host_not_allowed")

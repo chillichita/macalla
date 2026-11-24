@@ -19,7 +19,7 @@ MAX_URL_LEN = 2048
 MAX_HOPS = 5
 HOP_TIMEOUT = 10
 TOTAL_TIMEOUT = 20  # whole resolve, so a slow server cannot hold a worker thread for 5 hops x 2 methods x 10 s
-_VIDEO_PATH = re.compile(r"^/@([\w.\-]{1,64})/video/([1-9][0-9]{0,24})/?$", re.ASCII)  # ASCII digits, no leading zeros: one video, one hash
+_VIDEO_PATH = re.compile(r"^/@([\w.\-]{0,64})/video/([1-9][0-9]{0,24})/?$", re.ASCII)  # ASCII digits, no leading zeros: one video, one hash
 _BAD_CHARS = re.compile(r"[\x00-\x20\x7f]")  # urlsplit drops \n and \t silently, http.client rejects them
 
 
@@ -50,7 +50,7 @@ def parse_video(url: str) -> tuple[str, str]:
 
 
 def canonical_url(user: str, video_id: str) -> str:
-    return f"https://www.tiktok.com/@{user}/video/{video_id}"
+    return f"https://www.tiktok.com/@{user or '_'}/video/{video_id}"  # short links redirect to /@/video/<id>: no author
 
 
 def url_hash(video_id: str) -> str:
