@@ -95,11 +95,18 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
                 status="error", error_reason=code).returning(Video.id)).first()
         return ("error", code) if hit else None
 
-    with Session.begin() as s:
-        row = s.execute(update(Video).where(*_processing(video_id)).values(
-            status="done", error_reason=NO_SPEECH if res.no_speech else None, title=res.title, author=res.author,
-            duration_sec=res.duration_sec, transcript=res.transcript, language=res.language,
-            transcript_model=res.transcript_model, ai_summary=res.summary).returning(Video.edited_by_user)).first()
-        if row and not row[0]:  # row is None: deleted meanwhile, write nothing
-            attach_ai_tags(s, video_id, user_id, res.tags)
+    try:
+        with Session.begin() as s:
+            row = s.execute(update(Video).where(*_processing(video_id)).values(
+                status="done", error_reason=NO_SPEECH if res.no_speech else None, title=res.title, author=res.author,
+                duration_sec=res.duration_sec, transcript=res.transcript, language=res.language,
+                transcript_model=res.transcript_model, ai_summary=res.summary).returning(Video.edited_by_user)).first()
+            if row and not row[0]:  # row is None: deleted meanwhile, write nothing
+                attach_ai_tags(s, video_id, user_id, res.tags)
+    except Exception as e:  # rolled back (deadlock, DB restart): do not leave the row in 'processing'
+        log.error("final save of video %s failed: %s", video_id, type(e).__name__)
+        with Session.begin() as s:
+            hit = s.execute(update(Video).where(*_processing(video_id)).values(
+                status="error", error_reason="internal_error").returning(Video.id)).first()
+        return ("error", "internal_error") if hit else None
     return ("done", NO_SPEECH if res.no_speech else None) if row else None
