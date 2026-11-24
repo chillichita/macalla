@@ -34,6 +34,7 @@ class VideoOut(BaseModel):
     user_tags: list[str] = []
     user_note: str | None = None
     edited_by_user: bool = False
+    notified_at: datetime | None = None
     created_at: datetime
 
 

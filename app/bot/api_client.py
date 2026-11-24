@@ -40,6 +40,15 @@ class ApiClient:
     async def post_link(self, telegram_id: int, url: str) -> dict:
         return await self.request("POST", "/api/links", telegram_id, json={"url": url, "source": "tiktok"})
 
+    async def get_video(self, telegram_id: int, video_id: int) -> dict:
+        return await self.request("GET", f"/api/videos/{video_id}", telegram_id)
+
+    async def list_unnotified(self, telegram_id: int, limit: int = 100) -> dict:
+        return await self.request("GET", "/api/videos", telegram_id, params={"unnotified": "true", "limit": limit})
+
+    async def mark_notified(self, telegram_id: int, video_id: int) -> None:
+        await self.request("POST", f"/api/videos/{video_id}/notified", telegram_id)
+
     async def close(self) -> None:
         if self._session is not None:
             await self._session.close()

@@ -5,6 +5,9 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
+from redis.asyncio import Redis
+
+from app.bot import events
 from app.bot.api_client import ApiClient
 from app.bot.handlers import router
 from app.config import settings
@@ -24,9 +27,15 @@ async def main() -> None:
     dp = Dispatcher()
     dp.include_router(router)
     dp["api"] = api
+    r = Redis.from_url(settings.redis_url, decode_responses=True)
+    tasks = [asyncio.create_task(events.consume(bot, api, r)), asyncio.create_task(events.sweep_loop(bot, api))]
     try:
         await dp.start_polling(bot)
     finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await r.aclose()
         await api.close()
         await bot.session.close()
 

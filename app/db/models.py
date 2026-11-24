@@ -73,6 +73,7 @@ class Video(Base):
     ai_summary: Mapped[str | None] = mapped_column(Text)
     user_note: Mapped[str | None] = mapped_column(Text)
     edited_by_user: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the bot sent the result card
     created_at: Mapped[datetime] = mapped_column(**TS)
     # ORM-level only; raw SQL updates do not bump it (shortcut: add a DB trigger if that matters).
     updated_at: Mapped[datetime] = mapped_column(onupdate=func.now(), **TS)

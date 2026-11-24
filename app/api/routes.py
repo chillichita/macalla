@@ -37,7 +37,7 @@ async def _requeue(s: AsyncSession, user: User, video_id: int) -> bool:
     return (await s.execute(
         update(Video)
         .where(Video.id == video_id, Video.user_id == user.id, Video.status == "error", Video.retry_count < MAX_RETRIES)
-        .values(status="pending", error_reason=None, retry_count=Video.retry_count + 1).returning(Video.id)
+        .values(status="pending", error_reason=None, notified_at=None, retry_count=Video.retry_count + 1).returning(Video.id)
     )).scalar_one_or_none() is not None
 
 
@@ -110,6 +110,7 @@ async def list_videos(
     q: str | None = None,
     tag: list[str] = Query(default=[]),
     status: str | None = None,
+    unnotified: bool = False,
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0, le=1_000_000),
     user: User = Depends(current_user),
@@ -124,6 +125,8 @@ async def list_videos(
         where.append(literal_column(SEARCH_EXPR).ilike(f"%{esc}%", escape="\\"))  # same expression as ix_videos_search_trgm
     if status:
         where.append(Video.status == status)
+    if unnotified:  # finished videos whose result card the bot has not confirmed
+        where += [Video.status.in_(("done", "error")), Video.notified_at.is_(None)]
     for name in normalize_tags(tag):
         where.append(exists().where(
             VideoTag.video_id == Video.id, VideoTag.removed.is_(False), Tag.id == VideoTag.tag_id,
@@ -140,6 +143,18 @@ async def list_videos(
 async def get_video(video_id: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
     """Get video details."""
     return (await _outs(s, user, [await _owned(s, user, video_id)]))[0]
+
+
+@router.post("/api/videos/{video_id}/notified", status_code=204)
+async def mark_notified(video_id: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
+    """The bot sent the result card. Idempotent; a video that is not finished is left untouched."""
+    await _owned(s, user, video_id)  # 404 if foreign or missing
+    await s.execute(
+        update(Video).where(Video.id == video_id, Video.user_id == user.id, Video.status.in_(("done", "error")), Video.notified_at.is_(None))
+        .values(notified_at=func.now())
+    )
+    await s.commit()
+    return Response(status_code=204)
 
 
 @router.patch("/api/videos/{video_id}/tags", response_model=VideoOut)

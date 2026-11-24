@@ -44,9 +44,10 @@ def test_removed_null_is_rejected(s):
         s.execute(text("insert into video_tags(video_id,tag_id,origin,removed) values (:v,:t,'ai',null)"), {"v": v.id, "t": tid})
 
 
-def test_downgrade_one_step_drops_removed_and_upgrade_restores_it(cfg, engine):
+def test_downgrade_to_0001_drops_removed_and_upgrade_restores_it(cfg, engine):
+    # explicit revision: "-1" now lands on 0002 (head is 0003 since step 1.5-B)
     try:
-        command.downgrade(cfg, "-1")
+        command.downgrade(cfg, "0001")
         assert removed_column(engine) is None
     finally:
         command.upgrade(cfg, "head")
@@ -55,7 +56,7 @@ def test_downgrade_one_step_drops_removed_and_upgrade_restores_it(cfg, engine):
 
 def test_upgrade_keeps_existing_video_tag_rows_with_removed_false(cfg, engine):
     try:
-        command.downgrade(cfg, "-1")
+        command.downgrade(cfg, "0001")
         with engine.begin() as c:
             uid = c.execute(text("insert into users(telegram_id) values (77) returning id")).scalar()
             vid = c.execute(text("insert into videos(user_id,url_hash,url) values (:u,:h,'u') returning id"), {"u": uid, "h": "c" * 64}).scalar()

@@ -16,11 +16,19 @@ def test_tables_and_columns():
         "id", "user_id", "url_hash", "url", "source", "source_channel", "import_batch_id", "status",
         "error_reason", "retry_count", "title", "author", "duration_sec", "transcript", "transcript_model",
         "language", "transcript_confidence", "ai_summary", "user_note", "edited_by_user", "created_at", "updated_at",
+        "notified_at",  # step 1.5-B (migration 0003)
     } == set(T["videos"].c.keys())
     assert {"id", "telegram_id", "transcription_preset", "language", "created_at"} == set(T["users"].c.keys())
     assert {"id", "user_id", "name"} == set(T["tags"].c.keys())
     # step 1.3 (migration 0002) adds `removed`; still no ai_tags column on videos
     assert {"video_id", "tag_id", "origin", "removed"} == set(T["video_tags"].c.keys())
+
+
+def test_videos_notified_at_is_nullable_timestamptz_without_default():
+    col = T["videos"].c.notified_at
+    assert isinstance(col.type, DateTime) and col.type.timezone
+    assert col.nullable is True
+    assert col.server_default is None and col.default is None
 
 
 def test_video_tags_removed_is_not_null_boolean_default_false():

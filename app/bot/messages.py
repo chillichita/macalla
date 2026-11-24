@@ -17,9 +17,25 @@ MESSAGES: dict[str, dict[str, str]] = {
         "err_unavailable": "Сервис временно недоступен, попробуйте позже",
         "err_internal": "Внутренняя ошибка",
         "rate_limited": "Лимит запросов. Подождите {seconds} с и пришлите остальные ссылки ({left} шт.)",
+        "card_head": "{icon} #{id} <b>{title}</b>",
+        "card_head_notitle": "{icon} #{id}",
+        "card_meta_error": "Не удалось обработать: {reason}",
+        "card_no_speech": "Речи в видео нет, резюме по описанию",
+        "card_tags": "Теги: {tags}",
+        "card_note": "Заметка: {note}",
+        "card_err_download_failed": "не удалось скачать видео",
+        "card_err_transcribe_timeout": "распознавание речи заняло слишком много времени",
+        "card_err_llm_error": "не удалось составить резюме",
+        "card_err_queue_unavailable": "сервис обработки временно недоступен",
+        "card_err_internal_error": "внутренняя ошибка",
+        "card_err_unknown": "неизвестная ошибка",
         "dropped": "Обработаны первые {max}, остальные ссылки ({dropped} шт.) отброшены: пришлите их отдельным сообщением",
     },
 }
+
+
+class Raw(str):
+    """An already escaped fragment: t() inserts it as is."""
 
 
 def esc(value) -> str:
@@ -28,4 +44,52 @@ def esc(value) -> str:
 
 def t(lang: str | None, key: str, **kw) -> str:
     tpl = (MESSAGES.get(lang) or MESSAGES[DEFAULT_LANG]).get(key) or MESSAGES[DEFAULT_LANG][key]
-    return tpl.format(**{k: esc(v) if isinstance(v, str) else v for k, v in kw.items()})
+    return tpl.format(**{k: esc(v) if isinstance(v, str) and not isinstance(v, Raw) else v for k, v in kw.items()})
+
+
+CARD_MAX = 4096  # Telegram message limit, counted on the escaped text
+_ERR_CODES = ("download_failed", "transcribe_timeout", "llm_error", "queue_unavailable", "internal_error")
+
+
+def _cut(text: str, n: int) -> str:
+    return text if len(text) <= n else text[: max(n - 1, 1)].rstrip() + "…"
+
+
+def _card(lang: str | None, v: dict, div: int) -> str:
+    """Fields are cut before escaping (never inside an entity); div shrinks every limit."""
+    n = lambda base: max(base // div, 2)  # noqa: E731
+    title, vid = v.get("title"), v["id"]
+    ok = v.get("status") == "done"
+    icon = "✅" if ok else "❌"
+    head = t(lang, "card_head", icon=icon, id=vid, title=_cut(title, n(200))) if title else t(lang, "card_head_notitle", icon=icon, id=vid)
+    lines = [head]
+    meta = []
+    if v.get("author"):
+        meta.append(_cut(v["author"], n(100)))
+    if v.get("duration_sec") is not None:
+        meta.append(f"{v['duration_sec'] // 60}:{v['duration_sec'] % 60:02d}")
+    if meta:
+        lines.append(esc(" · ".join(meta)))
+    if ok:
+        if v.get("error_reason") == "no_speech":
+            lines.append(t(lang, "card_no_speech"))
+        if v.get("ai_summary"):
+            lines.append(esc(_cut(v["ai_summary"], n(1500))))
+    else:
+        code = v.get("error_reason") if v.get("error_reason") in _ERR_CODES else "unknown"
+        lines.append(t(lang, "card_meta_error", reason=Raw(t(lang, f"card_err_{code}"))))
+    tags = [_cut(x, n(32)) for x in (v.get("ai_tags") or []) + (v.get("user_tags") or [])][:10]
+    if tags:
+        lines.append(t(lang, "card_tags", tags=Raw(", ".join(esc(x) for x in tags))))
+    if v.get("user_note"):
+        lines.append(t(lang, "card_note", note=_cut(v["user_note"], n(500))))
+    lines.append(esc(_cut(v["url"], n(300))))
+    return "\n".join(lines)
+
+
+def card_text(lang: str | None, video: dict) -> str:
+    for div in (1, 2, 4, 8, 16, 32, 64):
+        text = _card(lang, video, div)
+        if len(text) <= CARD_MAX:
+            break
+    return text
