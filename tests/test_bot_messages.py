@@ -1,0 +1,92 @@
+"""Step 1.5-A: app.bot.messages (A16)."""
+import re
+import string
+
+import pytest
+
+
+def _fields(template: str) -> list[str]:
+    return [f for _, f, _, _ in string.Formatter().parse(template) if f]
+
+
+def _ru():
+    from app.bot.messages import MESSAGES
+
+    return MESSAGES["ru"]
+
+
+def test_default_lang_is_ru():
+    from app.bot.messages import DEFAULT_LANG
+
+    assert DEFAULT_LANG == "ru"
+
+
+def test_messages_ru_is_not_empty():
+    assert len(_ru()) > 0
+
+
+def test_esc_str_escapes_html_but_not_quotes():
+    from app.bot.messages import esc
+
+    assert esc("<b>&") == "&lt;b&gt;&amp;"
+    assert esc("\"'") == "\"'"
+
+
+def test_esc_number_goes_through_str():
+    from app.bot.messages import esc
+
+    assert esc(5) == "5"
+
+
+@pytest.mark.parametrize("lang", ["xx", None, ""])
+def test_t_unknown_or_missing_lang_falls_back_to_ru(lang):
+    from app.bot.messages import t
+
+    key = next(k for k, v in _ru().items() if not _fields(v))
+    assert t(lang, key) == t("ru", key)
+
+
+def test_t_unknown_key_raises_keyerror():
+    from app.bot.messages import t
+
+    with pytest.raises(KeyError):
+        t("ru", "no_such_key_anywhere")
+
+
+def test_t_str_value_is_escaped():
+    from app.bot.messages import t
+
+    key, tpl = next((k, v) for k, v in _ru().items() if _fields(v))
+    kw = {f: 7 for f in _fields(tpl)}
+    kw[_fields(tpl)[0]] = "<b>&"
+
+    assert "&lt;b&gt;&amp;" in t("ru", key, **kw)
+
+
+def test_t_number_value_is_not_escaped():
+    from app.bot.messages import t
+
+    key, tpl = next((k, v) for k, v in _ru().items() if _fields(v))
+    kw = {f: 7 for f in _fields(tpl)}
+
+    assert "7" in t("ru", key, **kw)
+
+
+def test_t_template_without_fields_is_returned_verbatim():
+    from app.bot.messages import t
+
+    plain = {k: v for k, v in _ru().items() if not _fields(v)}
+    assert plain
+    for key, tpl in plain.items():
+        assert t("ru", key) == tpl
+
+
+def test_templates_with_hostile_values_leave_only_allowed_tags():
+    from app.bot.messages import t
+
+    allowed = re.compile(r"</?(b|i|code)>")
+    for key, tpl in _ru().items():
+        kw = {f: "<script>&" for f in _fields(tpl)}
+        out = allowed.sub("", t("ru", key, **kw))
+        assert "<" not in out, key
+        assert ">" not in out.replace("&gt;", ""), key

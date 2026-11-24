@@ -9,4 +9,4 @@ RUN pip install --no-cache-dir -c constraints.txt -r requirements-bot.txt
 
 COPY --chown=app:app app ./app
 USER app
-CMD ["python", "-m", "app.bot.handlers"]
+CMD ["python", "-m", "app.bot.main"]

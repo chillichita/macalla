@@ -1,0 +1,46 @@
+import asyncio
+from typing import Any
+
+import aiohttp
+
+
+class BotApiError(Exception):
+    """Only status and code: the body, URL and key never reach str() or logs."""
+
+    def __init__(self, status: int, code: str, retry_after: int | None = None):
+        super().__init__(f"api error {status} {code}")
+        self.status, self.code, self.retry_after = status, code, retry_after
+
+
+class ApiClient:
+    def __init__(self, base_url: str, api_key: str, session: aiohttp.ClientSession | None = None, timeout: float = 40):
+        # 40 s: the API resolves short links for up to 20 s
+        self._base, self._key, self._session, self._timeout = base_url.rstrip("/"), api_key, session, timeout
+
+    async def request(self, method: str, path: str, telegram_id: int, *, json=None, params=None) -> Any:
+        if self._session is None:
+            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self._timeout))
+        headers = {"X-Api-Key": self._key, "X-Telegram-Id": str(telegram_id)}
+        try:
+            async with self._session.request(method, self._base + path, headers=headers, json=json, params=params) as r:
+                if r.status < 400:
+                    return None if r.status == 204 else await r.json(content_type=None)
+                try:
+                    code = (await r.json(content_type=None))["detail"]["code"]
+                except Exception:
+                    code = "unknown"
+                try:
+                    retry_after = int(r.headers["Retry-After"]) if r.status == 429 else None
+                except (KeyError, ValueError):
+                    retry_after = None
+                raise BotApiError(r.status, str(code), retry_after)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+            raise BotApiError(0, "api_unavailable") from None  # the original text holds host and port
+
+    async def post_link(self, telegram_id: int, url: str) -> dict:
+        return await self.request("POST", "/api/links", telegram_id, json={"url": url, "source": "tiktok"})
+
+    async def close(self) -> None:
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
