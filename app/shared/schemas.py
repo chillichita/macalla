@@ -34,6 +34,7 @@ class VideoOut(BaseModel):
     user_tags: list[str] = []
     user_note: str | None = None
     edited_by_user: bool = False
+    retry_count: int = 0  # manual retries used; the bot hides the retry button at the limit
     notified_at: datetime | None = None
     created_at: datetime
 
