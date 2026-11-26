@@ -5,7 +5,7 @@ import pytest
 
 from bot_support import make_video
 
-ALLOWED_TAGS = re.compile(r"</?(b|i|code)>")
+ALLOWED_TAGS = re.compile(r"</?(b|i|code|blockquote)>")
 HOSTILE = "<b>x</b> & <script>alert(1)</script>"
 
 
@@ -33,9 +33,9 @@ def test_card_done_contains_id_title_author_duration_summary_tags_note_and_url()
 
     text = card(v)
 
-    assert text.startswith("✅")
-    for part in ("#42", "My Title", "Some Author", "2:05", "Short summary here", "cats, pets, mine", "remember me", "https://www.tiktok.com/@a/video/42"):
+    for part in ("<b>#42</b>", "My Title", "Some Author", "2:05", "<blockquote>Short summary here</blockquote>", "#cats #pets #mine", "remember me"):
         assert part in text
+    assert "https://" not in text  # the link is a button now
 
 
 def test_card_done_title_is_bold():
@@ -51,10 +51,10 @@ def test_card_done_no_speech_says_there_is_no_speech():
 # --- B9: error ----------------------------------------------------------------------------------
 
 
-def test_card_error_starts_with_cross_and_has_id():
+def test_card_error_has_id_and_failure_line():
     text = card(make_video(7, status="error", error_reason="download_failed"))
 
-    assert text.startswith("❌") and "#7" in text
+    assert "<b>#7</b>" in text and "Не удалось обработать" in text
 
 
 def test_card_error_text_depends_on_reason_code():
@@ -68,13 +68,12 @@ def test_card_error_text_depends_on_reason_code():
 @pytest.mark.parametrize(
     "reason", ["download_failed", "transcribe_timeout", "llm_error", "queue_unavailable", "internal_error", "weird_code", "", None]
 )
-def test_card_error_never_contains_raw_reason_and_has_retry_hint(reason):
+def test_card_error_never_contains_raw_reason(reason):
     text = card(make_video(7, status="error", error_reason=reason))
 
-    assert text.startswith("❌")
+    assert "Не удалось обработать" in text
     if reason:
         assert reason not in text
-    assert "/retry 7" in text  # step 1.5-C: inverted from "no /retry"
 
 
 def test_card_error_hostile_reason_value_does_not_leak():
@@ -187,3 +186,24 @@ def test_t_raw_built_from_esc_is_not_escaped_twice():
     out = t("ru", key, id=Raw(", ".join(esc(x) for x in ["a&b", "<c>"])))
 
     assert "a&amp;b, &lt;c&gt;" in out and "&amp;amp;" not in out
+
+
+def test_card_lead_edited_flag_hashtags_and_expandable_transcript():
+    from app.bot.messages import card_text
+
+    v = make_video(5, edited_by_user=True, transcript="hello & bye", ai_tags=["two words"], user_tags=[])
+
+    text = card_text("ru", v, lead="<i>Принято #5</i>")
+
+    assert text.startswith("<i>Принято #5</i>\n<b>#5</b>")
+    assert "изменено вами" in text
+    assert "#two_words" in text
+    assert "<blockquote expandable><b>Текст ролика</b>\nhello &amp; bye</blockquote>" in text
+
+
+def test_plural_forms():
+    from app.bot.messages import plural
+
+    forms = "запись|записи|записей"
+    assert [plural(n, forms) for n in (1, 2, 5, 11, 12, 21, 22, 25, 111)] == [
+        "запись", "записи", "записей", "записей", "записей", "запись", "записи", "записей", "записей"]

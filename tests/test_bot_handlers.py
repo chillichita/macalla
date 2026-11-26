@@ -163,8 +163,8 @@ def test_on_text_three_links_posted_in_order_with_sender_id_and_one_reply():
 
     assert [(c.args[0], c.args[1]) for c in api.post_link.await_args_list] == [(ALLOWED, u) for u in urls]
     out = sent(msg)
-    assert len(out) == 1
-    assert all(str(i) in out[0] for i in (41, 42, 43))
+    assert len(out) == 3  # one message per link: each becomes its own card later
+    assert all(str(i) in o for i, o in zip((41, 42, 43), out))
 
 
 def test_on_text_link_with_text_and_punctuation_is_sent_without_trailing_comma():
@@ -202,8 +202,8 @@ def test_on_text_more_than_10_links_only_10_sent_and_reply_notes_dropped():
 
     assert api12.post_link.await_count == 10
     assert api10.post_link.await_count == 10
-    assert sent(many)[0] != sent(exact)[0]  # the extra remark about discarded links
-    assert f"{TT}10" not in sent(many)[0] and f"{TT}11" not in sent(many)[0]
+    assert len(sent(many)) == len(sent(exact)) + 1  # the extra remark about discarded links
+    assert f"{TT}10" not in "".join(sent(many)) and f"{TT}11" not in "".join(sent(many))
 
 
 @pytest.mark.parametrize(
@@ -233,7 +233,7 @@ def test_on_text_tiktok_plus_youtube_sends_tiktok_and_marks_youtube():
     run_text(msg, api)
 
     assert [c.args[1] for c in api.post_link.await_args_list] == [TT + "a"]
-    out = sent(msg)[0]
+    out = " ".join(sent(msg))
     assert "77" in out and "поддерж" in out.lower()
 
 
@@ -257,8 +257,9 @@ def test_on_text_link_results_give_distinct_texts():
     }
     texts = {}
     for name, res in variants.items():
-        msg = make_message(TT + "a")
-        run_text(msg, make_api([res]))
+        msg, api = make_message(TT + "a"), make_api([res])
+        api.get_video = AsyncMock(return_value={"id": 5, "status": res["status"], "url": "u", "title": "T", "error_reason": "llm_error"})
+        run_text(msg, api)
         texts[name] = sent(msg)[0]
 
     assert all("5" in t for t in texts.values())
@@ -307,8 +308,9 @@ def test_on_text_rate_limit_on_second_link_stops_third_and_reports_wait_and_firs
 
     assert api.post_link.await_count == 2
     out = sent(msg)
-    assert len(out) == 1
-    assert "31" in out[0] and "23" in out[0] and "подождите" in out[0].lower()
+    assert len(out) == 2
+    assert "31" in out[0]
+    assert "23" in out[1] and "подождите" in out[1].lower() and "2" in out[1]
 
 
 @pytest.mark.parametrize(
@@ -364,4 +366,14 @@ def test_on_text_failed_middle_link_does_not_stop_the_others():
 
     assert api.post_link.await_count == 3
     out = sent(msg)
-    assert len(out) == 1 and "51" in out[0] and "53" in out[0]
+    assert len(out) == 3 and "51" in out[0] and "53" in out[2]
+
+
+def test_on_text_link_in_a_media_caption_is_taken():
+    msg = make_message(None)
+    msg.caption, msg.caption_entities = TT + "cap", None
+    api = make_api()
+
+    run_text(msg, api)
+
+    assert [c.args[1] for c in api.post_link.await_args_list] == [TT + "cap"]

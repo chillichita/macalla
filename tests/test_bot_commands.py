@@ -17,11 +17,11 @@ from bot_support import make_video  # noqa: E402
 ALLOWED = 111
 STRANGER = 999
 KEY = "bot-test-key"
-ALLOWED_TAGS = re.compile(r"</?(b|i|code)>")
+ALLOWED_TAGS = re.compile(r"</?(b|i|code|blockquote)>")
 HOSTILE = "<b>x</b> & <script>alert(1)</script>"
 
 # C12: message keys the plan requires (names from the plan text); the implementer must define them in MESSAGES["ru"].
-REQUIRED_KEYS = ["card_retry_hint", "err_unavailable", "err_internal", "help"]
+REQUIRED_KEYS = ["err_unavailable", "err_internal", "help"]
 
 API_METHODS = ["search", "list_videos", "patch_tags", "patch_note", "delete_video", "retry_video", "get_video", "request"]
 
@@ -73,6 +73,15 @@ def run(name, message, api, args=None):
     fn = getattr(commands, f"on_{name}")
     if name == "list":
         asyncio.run(fn(message, api))
+    elif name == "search":
+        from aiogram.fsm.context import FSMContext
+        from aiogram.fsm.storage.base import StorageKey
+        from aiogram.fsm.storage.memory import MemoryStorage
+
+        bot = SimpleNamespace(edit_message_text=AsyncMock(), edit_message_reply_markup=AsyncMock())
+        message.fake_bot = bot
+        message.answer = AsyncMock(return_value=SimpleNamespace(chat=SimpleNamespace(id=message.chat.id), message_id=9))
+        asyncio.run(fn(message, SimpleNamespace(args=args), api, bot, FSMContext(MemoryStorage(), StorageKey(1, 1, 1))))
     else:
         asyncio.run(fn(message, SimpleNamespace(args=args), api))
 
@@ -125,32 +134,39 @@ def test_handlers_foreign_user_or_non_private_chat_is_silent_and_api_untouched(n
 # --- C2: /search ---------------------------------------------------------------------------------
 
 
-def test_search_calls_api_with_text_and_limit_10():
+def edited(message) -> str:
+    return message.fake_bot.edit_message_text.await_args.kwargs["text"]
+
+
+def test_search_calls_api_with_text_page_size_and_offset():
     msg, api = make_message(), make_api()
 
     run("search", msg, api, "текст")
 
-    api.search.assert_awaited_once_with(ALLOWED, "текст", 10)
+    api.search.assert_awaited_once_with(ALLOWED, "текст", 5, 0)
 
 
-def test_search_reply_has_ids_and_shown_counter():
-    api = make_api(search=AsyncMock(return_value=listing(2, total=5)))
+def test_search_reply_has_ids_and_shown_counter_and_result_buttons():
+    api = make_api(search=AsyncMock(return_value=listing(2, total=12)))
     msg = make_message()
 
     run("search", msg, api, "кошки")
 
-    text = reply_text(msg)
+    text = edited(msg)
     assert "#1" in text and "#2" in text
-    assert "Показано 2 из 5" in text
+    assert "Показано 1–2 из 12" in text
+    kb = msg.fake_bot.edit_message_text.await_args.kwargs["reply_markup"]
+    assert [b.text for b in kb.inline_keyboard[0]] == ["#1", "#2"]
+    assert [b.text for b in kb.inline_keyboard[1]] == ["Ещё ▶"]
 
 
 @pytest.mark.parametrize("args", [None, "", "   "])
-def test_search_empty_argument_gives_hint_without_api_call(args):
+def test_search_empty_argument_opens_find_screen_without_api_call(args):
     msg, api = make_message(), make_api()
 
     run("search", msg, api, args)
 
-    assert reply_text(msg)
+    assert "Найти" in reply_text(msg)
     assert_no_api_calls(api)
 
 
@@ -159,7 +175,15 @@ def test_search_no_results_says_nothing_found():
 
     run("search", msg, api, "zzz")
 
-    assert "ничего не найдено" in reply_text(msg).lower()
+    assert "ничего не найдено" in edited(msg).lower()
+
+
+def test_search_api_error_answers_with_human_text():
+    msg, api = make_message(), make_api(search=AsyncMock(side_effect=api_error("invalid_request", 422)))
+
+    run("search", msg, api, "q")
+
+    assert sent(msg)[-1].strip() and "invalid_request" not in sent(msg)[-1]
 
 
 # --- C3: /list -----------------------------------------------------------------------------------
@@ -187,11 +211,12 @@ def test_list_reply_has_ids_and_shown_counter():
 def test_list_empty_archive_has_own_text_distinct_from_empty_search():
     m1, m2 = make_message(), make_message()
 
+    from app.bot.messages import t
+
     run("list", m1, make_api())
-    run("search", m2, make_api(), "zzz")
 
     assert reply_text(m1) and "Показано" not in reply_text(m1)
-    assert reply_text(m1) != reply_text(m2)
+    assert reply_text(m1) != t("ru", "cmd_empty_search")
 
 
 def test_list_shows_at_most_three_tags_per_entry():
@@ -538,7 +563,6 @@ ERROR_CASES = [
     ("retry", "5", api_error("not_found", 404), "retry_video"),
     ("tag", "5 +a", api_error("invalid_tags", 422), "patch_tags"),
     ("tag", "5 +a", api_error("empty_patch", 422), "patch_tags"),
-    ("search", "q", api_error("invalid_request", 422), "search"),
     ("list", None, api_error("rate_limited", 429, retry_after=7), "list_videos"),
     ("list", None, api_error("api_unavailable", 0), "list_videos"),
     ("retry", "5", api_error("queue_unavailable", 503), "retry_video"),
@@ -593,20 +617,19 @@ def test_non_api_exception_does_not_crash_handler_or_leak_details(name, args, me
 # --- C11: retry hint in the error card (B-step card_text) ----------------------------------------
 
 
-def test_card_error_contains_retry_command_with_id():
+def test_card_error_has_no_retry_command_text_the_button_replaces_it():
     from app.bot.messages import card_text
 
-    assert "/retry 7" in card_text("ru", make_video(7, status="error", error_reason="download_failed"))
+    assert "/retry" not in card_text("ru", make_video(7, status="error", error_reason="download_failed"))
 
 
-def test_card_error_with_maximal_fields_still_fits_limit_and_keeps_hint():
+def test_card_error_with_maximal_fields_still_fits_limit():
     from app.bot.messages import card_text
 
     big = "&<" * 10000
     text = card_text("ru", make_video(123456789, status="error", error_reason="llm_error", title=big, author=big, ai_summary=big, ai_tags=[big] * 30, user_tags=[big] * 30, user_note=big))
 
     assert len(text) <= 4096
-    assert "/retry 123456789" in text
     assert_valid_html(text)
 
 
@@ -637,18 +660,12 @@ def test_t_unknown_or_missing_language_falls_back_to_ru(lang, key):
     assert t(lang, key, **kwargs) == t("ru", key, **kwargs)
 
 
-def test_card_retry_hint_formats_id():
-    from app.bot.messages import t
-
-    assert "/retry 7" in t("ru", "card_retry_hint", id=7)
-
-
 def test_help_lists_all_commands():
     from app.bot.messages import t
 
     text = t("ru", "help")
 
-    for cmd in ("/search", "/list", "/tag", "/note", "/delete", "/retry"):
+    for cmd in ("/search", "/archive", "/list", "/tag", "/note", "/delete", "/retry"):
         assert cmd in text
 
 
@@ -679,7 +696,16 @@ def test_main_includes_commands_router_before_handlers_router(monkeypatch):
         async def close(self):
             pass
 
+    async def _close_storage():
+        pass
+
     class FakeDp:
+        update = SimpleNamespace(outer_middleware=lambda m: None)
+        storage = SimpleNamespace(close=_close_storage)
+
+        def __init__(self, *a, **k):
+            pass
+
         def include_router(self, r, *a):
             included.append(r)
 

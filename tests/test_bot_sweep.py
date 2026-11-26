@@ -128,7 +128,7 @@ def test_sweep_loop_sweeps_immediately_then_after_each_interval_sleep(monkeypatc
 
     log = []
 
-    async def fake_sweep(bot, api):
+    async def fake_sweep(bot, api, store=None):
         log.append("sweep")
         return 0
 
@@ -150,7 +150,7 @@ def test_sweep_loop_survives_exception_inside_sweep(monkeypatch):
 
     calls = []
 
-    async def fake_sweep(bot, api):
+    async def fake_sweep(bot, api, store=None):
         calls.append(1)
         if len(calls) == 1:
             raise RuntimeError("boom")
@@ -169,7 +169,7 @@ def test_sweep_loop_cancelled_error_inside_sweep_ends_the_loop(monkeypatch):
 
     calls = []
 
-    async def fake_sweep(bot, api):
+    async def fake_sweep(bot, api, store=None):
         calls.append(1)
         raise asyncio.CancelledError
 

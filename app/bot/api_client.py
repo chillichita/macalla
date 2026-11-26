@@ -49,11 +49,13 @@ class ApiClient:
     async def mark_notified(self, telegram_id: int, video_id: int) -> None:
         await self.request("POST", f"/api/videos/{video_id}/notified", telegram_id)
 
-    async def search(self, telegram_id: int, q: str, limit: int = 10) -> dict:
-        return await self.request("GET", "/api/videos", telegram_id, params={"q": q, "limit": limit})
+    async def search(self, telegram_id: int, q: str, limit: int = 10, offset: int = 0) -> dict:
+        params = {"q": q, "limit": limit, **({"offset": offset} if offset else {})}
+        return await self.request("GET", "/api/videos", telegram_id, params=params)
 
-    async def list_videos(self, telegram_id: int, limit: int = 10) -> dict:
-        return await self.request("GET", "/api/videos", telegram_id, params={"limit": limit})
+    async def list_videos(self, telegram_id: int, limit: int = 10, offset: int = 0) -> dict:
+        params = {"limit": limit, **({"offset": offset} if offset else {})}
+        return await self.request("GET", "/api/videos", telegram_id, params=params)
 
     async def patch_tags(self, telegram_id: int, video_id: int, add: list[str], remove: list[str]) -> dict:
         return await self.request("PATCH", f"/api/videos/{video_id}/tags", telegram_id, json={"add": add, "remove": remove})

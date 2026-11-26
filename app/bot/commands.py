@@ -4,8 +4,10 @@ import re
 
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
+from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
+from app.bot import callbacks
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.handlers import _UNAVAILABLE, LANG, is_allowed
 from app.bot.messages import Raw, esc, t
@@ -106,14 +108,34 @@ def _listing(empty_key: str):
 
 
 @router.message(Command("search"))
-async def on_search(message: Message, command: CommandObject, api: ApiClient) -> None:
+async def on_search(message: Message, command: CommandObject, api: ApiClient, bot, state: FSMContext) -> None:
     if not is_allowed(message):
         return
     q = (command.args or "").strip()
-    if not q:
-        await message.answer(t(LANG, "cmd_usage_search"))
+    if not q:  # the Find screen waits for the word
+        await callbacks.end_mode(state)
+        await callbacks.open_find(message, state, bot)
         return
-    await _reply(message, None, api.search(message.from_user.id, q, LIST_LIMIT), _listing("cmd_empty_search"))
+    await _guard(message, callbacks.open_results(message, api, state, bot, q[:200]))
+
+
+@router.message(Command("archive"))
+async def on_archive(message: Message, api: ApiClient, bot, state: FSMContext) -> None:
+    if is_allowed(message):
+        await _guard(message, callbacks.open_results(message, api, state, bot, None))
+
+
+async def _guard(message: Message, coro) -> None:
+    """Same error texts as _reply for the screens that edit their own message."""
+    try:
+        await coro
+    except BotApiError as e:
+        log.log(logging.ERROR if e.status in (400, 401, 403) else logging.WARNING, "command failed: status=%s code=%s", e.status, e.code)
+        key = "cmd_rate_limited" if e.status == 429 else "err_unavailable" if e.code in _UNAVAILABLE or e.status >= 500 else "err_internal"
+        await message.answer(t(LANG, key, seconds=e.retry_after or 60))
+    except Exception as e:
+        log.error("command crashed: %s", type(e).__name__)
+        await message.answer(t(LANG, "err_internal"))
 
 
 @router.message(Command("list"))

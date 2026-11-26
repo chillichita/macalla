@@ -1,6 +1,8 @@
 """Result cards (step 1.5-B): Redis Stream consumer plus a periodic sweep over videos.notified_at."""
 import asyncio
+import html
 import logging
+import re
 import time
 import weakref
 
@@ -8,7 +10,8 @@ from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, Teleg
 from redis.exceptions import RedisError
 
 from app.bot.api_client import BotApiError
-from app.bot.messages import card_text
+from app.bot import ui
+from app.bot.messages import card_text, t
 from app.config import settings
 
 log = logging.getLogger("macalla.bot")
@@ -40,15 +43,36 @@ async def _mark(api, telegram_id: int, video_id: int) -> None:
         log.warning("mark_notified failed for video %s: %s", video_id, type(e).__name__)
 
 
-async def deliver(bot, api, telegram_id: int, video_id: int) -> str:
-    """Sends the card unless the video is not finished or was already sent. Transient errors propagate."""
+def _plain(text: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+async def _send(bot, telegram_id: int, text: str, markup) -> None:
+    """HTML first; if Telegram rejects it (bad markup, too long) one plain-text try, so the card is not lost."""
+    try:
+        await bot.send_message(chat_id=telegram_id, text=text, parse_mode="HTML", reply_markup=markup)
+    except TelegramBadRequest as e:
+        log.warning("card send rejected (%s), retrying as plain text", type(e).__name__)
+        await bot.send_message(chat_id=telegram_id, text=_plain(text)[:4096])
+
+
+async def deliver(bot, api, telegram_id: int, video_id: int, store=None) -> str:
+    """Shows the card (edits the 'accepted' message when known, else sends a new one) unless the video is not finished,
+    already shown, or part of a running batch. Transient errors propagate; a refusal that a retry cannot fix is marked as shown."""
     async with _lock():
         v = await api.get_video(telegram_id, video_id)
         if v.get("status") not in _FINAL or v.get("notified_at"):
             return "skipped"
+        if store is not None and await store.in_batch(video_id):
+            return "skipped"  # the batch summary covers it and marks it shown
+        markup = ui.card_kb(v)
+        msg = await store.get_msg(video_id) if store is not None else None
+        if msg and await ui.edit(bot, msg[0], msg[1], card_text(LANG, v, lead=t(LANG, "accepted_lead", id=video_id)), markup):
+            await _mark(api, telegram_id, video_id)
+            return "sent"
         try:
-            await bot.send_message(chat_id=telegram_id, text=card_text(LANG, v), parse_mode="HTML")
-        except (TelegramForbiddenError, TelegramBadRequest) as e:  # will never succeed: stop the sweep from retrying it
+            await _send(bot, telegram_id, card_text(LANG, v), markup)
+        except (TelegramForbiddenError, TelegramBadRequest) as e:  # even plain text is refused: stop the sweep from retrying it
             log.warning("card for video %s refused: %s", video_id, type(e).__name__)
             await _mark(api, telegram_id, video_id)
             return "skipped"
@@ -67,7 +91,7 @@ def _parse(fields: dict) -> tuple[int, int] | None:
         return None
 
 
-async def handle_entry(bot, api, entry_id: str, fields: dict, now=time.time, sleep=asyncio.sleep) -> bool:
+async def handle_entry(bot, api, entry_id: str, fields: dict, now=time.time, sleep=asyncio.sleep, store=None) -> bool:
     """True = ack. Permanent reasons are acked without a card; temporary ones stay pending for a day."""
     ev = _parse(fields)
     if ev is None:
@@ -77,7 +101,7 @@ async def handle_entry(bot, api, entry_id: str, fields: dict, now=time.time, sle
     if telegram_id not in settings.allowed_user_ids:
         return True
     try:
-        await deliver(bot, api, telegram_id, video_id)
+        await deliver(bot, api, telegram_id, video_id, store)
         return True
     except BotApiError as e:
         if not (e.status == 0 or e.status == 429 or e.status >= 500):
@@ -97,7 +121,7 @@ async def _read(r, rid: str, block):
     return [e for _, entries in resp for e in entries]
 
 
-async def consume(bot, api, r, sleep=asyncio.sleep, now=time.time) -> None:
+async def consume(bot, api, r, sleep=asyncio.sleep, now=time.time, store=None) -> None:
     """Endless: own unacked history first, then new entries; ends only when cancelled."""
     stuck, need_group = 0, True
     while True:
@@ -111,7 +135,7 @@ async def consume(bot, api, r, sleep=asyncio.sleep, now=time.time) -> None:
             for entries in (history, await _read(r, ">", None if history else 5000)):
                 for entry_id, fields in entries:
                     try:
-                        ack = await handle_entry(bot, api, entry_id, fields, now=now, sleep=sleep)
+                        ack = await handle_entry(bot, api, entry_id, fields, now=now, sleep=sleep, store=store)
                     except Exception as e:  # a bug must not kill the loop
                         log.error("event %s crashed: %s", entry_id, type(e).__name__)
                         ack = False
@@ -129,7 +153,7 @@ async def consume(bot, api, r, sleep=asyncio.sleep, now=time.time) -> None:
             await sleep(min(2 ** (stuck - 1), 60))
 
 
-async def sweep(bot, api) -> int:
+async def sweep(bot, api, store=None) -> int:
     """Sends cards for finished videos with notified_at IS NULL (lost events, bot downtime). Returns the number sent."""
     sent = 0
     for telegram_id in list(settings.allowed_user_ids):
@@ -140,16 +164,16 @@ async def sweep(bot, api) -> int:
             continue
         for v in items:
             try:
-                sent += await deliver(bot, api, telegram_id, v["id"]) == "sent"
+                sent += await deliver(bot, api, telegram_id, v["id"], store) == "sent"
             except Exception as e:
                 log.warning("sweep: video %s postponed: %s", v.get("id"), type(e).__name__)
     return sent
 
 
-async def sweep_loop(bot, api, sleep=asyncio.sleep) -> None:
+async def sweep_loop(bot, api, sleep=asyncio.sleep, store=None) -> None:
     while True:
         try:
-            await sweep(bot, api)
+            await sweep(bot, api, store)
         except Exception as e:
             log.error("sweep crashed: %s", type(e).__name__)
         await sleep(SWEEP_INTERVAL)

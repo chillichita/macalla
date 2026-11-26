@@ -47,6 +47,14 @@ class Settings(BaseSettings):
     events_stream: str = "macalla:events"
     events_maxlen: int = 10000
 
+    # Bot UX (step 1.5-D..H)
+    bot_note_timeout: int = 60  # seconds the bot waits for the text of a note
+    bot_tag_timeout: int = 60
+    bot_search_timeout: int = 60
+    bot_batch_threshold: int = 4  # this many links or more in one message are handled as a batch
+    bot_edit_interval: float = 2.0  # min seconds between edits of one message (Telegram limit)
+    bot_msg_ttl: int = 86400  # how long the bot remembers which message shows which video
+
     # Transcribe
     transcribe_timeout: int = 300
 

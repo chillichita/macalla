@@ -278,16 +278,50 @@ def test_deliver_concurrent_calls_for_one_video_send_exactly_one_card():
 # --- B7a: deliver -------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("cls", [TelegramForbiddenError, TelegramBadRequest])
-def test_deliver_permanent_telegram_refusal_is_skipped_and_marked_notified(cls):
+def test_deliver_forbidden_is_skipped_and_marked_notified():
     from app.bot.events import deliver
 
     bot, api = FakeBot(), api_with()
-    bot.errors = [tg_err(cls)]
+    bot.errors = [tg_err(TelegramForbiddenError)]
 
     assert asyncio.run(deliver(bot, api, ALLOWED, 1)) == "skipped"
 
     assert api.names("mark_notified") == [("mark_notified", ALLOWED, 1)]
+
+
+def test_deliver_bad_request_retries_once_as_plain_text_and_still_sends_the_card():
+    from app.bot.events import deliver
+
+    bot, api = FakeBot(), api_with(make_video(1, title="T"))
+    bot.errors = [tg_err(TelegramBadRequest)]  # the HTML send is rejected, the plain one goes through
+
+    assert asyncio.run(deliver(bot, api, ALLOWED, 1)) == "sent"
+
+    assert len(bot.sent) == 1 and "parse_mode" not in bot.sent[0] and "<b>#1</b>" not in bot.sent[0]["text"]
+    assert api.names("mark_notified") == [("mark_notified", ALLOWED, 1)]
+
+
+def test_deliver_bad_request_on_both_tries_is_skipped_and_marked_notified():
+    from app.bot.events import deliver
+
+    bot, api = FakeBot(), api_with()
+    bot.errors = [tg_err(TelegramBadRequest), tg_err(TelegramBadRequest)]
+
+    assert asyncio.run(deliver(bot, api, ALLOWED, 1)) == "skipped"
+
+    assert api.names("mark_notified") == [("mark_notified", ALLOWED, 1)]
+
+
+def test_deliver_bad_request_then_network_error_is_not_marked():
+    from app.bot.events import deliver
+
+    bot, api = FakeBot(), api_with()
+    bot.errors = [tg_err(TelegramBadRequest), tg_err(TelegramNetworkError)]
+
+    with pytest.raises(TelegramNetworkError):
+        asyncio.run(deliver(bot, api, ALLOWED, 1))
+
+    assert api.names("mark_notified") == []
 
 
 def test_deliver_transient_telegram_error_propagates_without_marking():
@@ -436,7 +470,16 @@ def test_main_runs_consumer_and_sweep_as_tasks_and_cancels_them_and_closes_every
         async def close(self):
             state["api_closed"] = True
 
+    async def _close_storage():
+        pass
+
     class FakeDp:
+        update = SimpleNamespace(outer_middleware=lambda m: None)
+        storage = SimpleNamespace(close=_close_storage)
+
+        def __init__(self, *a, **k):
+            pass
+
         def include_router(self, *a):
             pass
 
