@@ -157,6 +157,14 @@ def test_card_all_fields_huge_fits_telegram_limit():
     assert_valid_html(text)
 
 
+def test_card_of_emoji_fits_telegram_limit_counted_in_utf16_units():
+    big = "😀" * 4000  # one code point, two UTF-16 units
+    text = card(make_video(title=big, ai_summary=big, transcript=big))
+
+    assert len(text.encode("utf-16-le")) // 2 <= 4096
+    assert_valid_html(text.replace("<blockquote expandable>", "<blockquote>"))
+
+
 # --- K4: missing fields -------------------------------------------------------------------------
 
 

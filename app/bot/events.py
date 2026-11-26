@@ -53,7 +53,8 @@ async def _send(bot, telegram_id: int, text: str, markup) -> None:
         await bot.send_message(chat_id=telegram_id, text=text, parse_mode="HTML", reply_markup=markup)
     except TelegramBadRequest as e:
         log.warning("card send rejected (%s), retrying as plain text", type(e).__name__)
-        await bot.send_message(chat_id=telegram_id, text=_plain(text)[:4096])
+        # explicit None: the bot's default parse_mode is HTML, and _plain() has unescaped the video's own text
+        await bot.send_message(chat_id=telegram_id, text=_plain(text)[:4096], parse_mode=None)
 
 
 async def deliver(bot, api, telegram_id: int, video_id: int, store=None) -> str:

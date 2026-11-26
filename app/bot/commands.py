@@ -10,7 +10,7 @@ from aiogram.types import Message
 from app.bot import callbacks
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.handlers import _UNAVAILABLE, LANG, is_allowed
-from app.bot.messages import Raw, esc, t
+from app.bot.messages import Raw, esc, t, tg_len
 
 log = logging.getLogger("macalla.bot")
 router = Router()
@@ -62,7 +62,7 @@ def list_text(lang: str | None, data: dict) -> str:
                 line += " · " + ", ".join(esc(_cut(" ".join(x.split()), max(32 // div, 2))) for x in tags[:3])
             lines.append(line)
         text = "\n".join(lines) + "\n" + t(lang, "cmd_shown", n=len(items), total=data.get("total", len(items)))
-        if len(text) <= LIST_MAX:
+        if tg_len(text) <= LIST_MAX:
             break
     return text
 

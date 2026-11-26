@@ -74,7 +74,7 @@ def _summary(r: dict, finals: dict[int, dict], pending: set[int], n_links: int) 
         lines.append(t(LANG, "batch_unfinished", ids=", ".join(f"#{i}" for i in sorted(pending))))
     if r["rate"] is not None:
         lines.append("\n" + t(LANG, "batch_rate_limited", ok=n_links - len(r["rest"]), n=n_links, seconds=r["rate"]))
-        lines.extend(esc(u) for u in r["rest"])
+        lines.extend(esc(u[:200]) for u in r["rest"])  # 10 full-length links would not fit into one message
     return "\n".join(lines)
 
 
@@ -99,7 +99,10 @@ async def run(bot, api, store, tg: int, chat_id: int, links: list[str], *, sleep
             if pending:
                 await ui.edit(bot, chat_id, msg.message_id, _progress(len(finals), n))
                 await sleep(POLL)
-        await ui.edit(bot, chat_id, msg.message_id, _summary(r, finals, pending, n_links))
+        summary = _summary(r, finals, pending, n_links)
+        if not await ui.edit(bot, chat_id, msg.message_id, summary):
+            # raises on failure: nothing gets marked, so the sweep sends the cards
+            await bot.send_message(chat_id=chat_id, text=summary, parse_mode="HTML")
         for vid in finals:  # the summary is the notification: no separate card
             try:
                 await api.mark_notified(tg, vid)

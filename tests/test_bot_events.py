@@ -297,8 +297,22 @@ def test_deliver_bad_request_retries_once_as_plain_text_and_still_sends_the_card
 
     assert asyncio.run(deliver(bot, api, ALLOWED, 1)) == "sent"
 
-    assert len(bot.sent) == 1 and "parse_mode" not in bot.sent[0] and "<b>#1</b>" not in bot.sent[0]["text"]
+    assert len(bot.sent) == 1 and bot.sent[0]["parse_mode"] is None and "<b>#1</b>" not in bot.sent[0]["text"]
     assert api.names("mark_notified") == [("mark_notified", ALLOWED, 1)]
+
+
+def test_deliver_plain_text_retry_switches_the_default_html_parse_mode_off():
+    from app.bot.events import deliver
+
+    link = '<a href="https://evil.example">click</a>'
+    bot, api = FakeBot(), api_with(make_video(1, title=link))
+    bot.errors = [tg_err(TelegramBadRequest)]
+
+    asyncio.run(deliver(bot, api, ALLOWED, 1))
+
+    # the bot's default parse_mode is HTML, so omitting the argument is not enough: it must be an explicit None
+    assert "parse_mode" in bot.sent[0] and bot.sent[0]["parse_mode"] is None
+    assert link in bot.sent[0]["text"]
 
 
 def test_deliver_bad_request_on_both_tries_is_skipped_and_marked_notified():

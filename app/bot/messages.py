@@ -160,9 +160,13 @@ def t(lang: str | None, key: str, **kw) -> str:
     return tpl.format(**{k: esc(v) if isinstance(v, str) and not isinstance(v, Raw) else v for k, v in kw.items()})
 
 
-CARD_MAX = 4096  # Telegram message limit, counted on the escaped text
+CARD_MAX = 4096  # Telegram message limit in UTF-16 units, counted on the escaped text
 _ERR_CODES = ("download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "transcribe_timeout",
               "llm_error", "queue_unavailable", "internal_error")  # every code the worker and API write to error_reason
+
+
+def tg_len(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
 
 
 def _cut(text: str, n: int) -> str:
@@ -219,6 +223,6 @@ def _card(lang: str | None, v: dict, div: int, lead: str | None) -> str:
 def card_text(lang: str | None, video: dict, lead: str | None = None) -> str:
     for div in (1, 2, 4, 8, 16, 32, 64):
         text = _card(lang, video, div, lead)
-        if len(text) <= CARD_MAX:
+        if tg_len(text) <= CARD_MAX:
             break
     return text

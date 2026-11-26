@@ -264,6 +264,18 @@ def test_list_text_ten_entries_with_maximal_fields_fit_telegram_limit():
     assert "#1" in text
 
 
+def test_list_text_with_emoji_fits_telegram_limit_counted_in_utf16_units():
+    from app.bot.commands import list_text
+
+    # emoji double the UTF-16 length, "&" makes the escaped text long enough to sit just under 4096 code points
+    data = listing(10, title="😀" * 100, ai_tags=["&" * 17 + "x" * 15] * 3, user_tags=[])
+
+    text = list_text("ru", data)
+
+    assert len(text.encode("utf-16-le")) // 2 <= 4096
+    assert_valid_html(text)
+
+
 def test_list_text_none_fields_produce_no_none_text():
     from app.bot.commands import list_text
 

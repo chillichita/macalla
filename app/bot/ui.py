@@ -160,12 +160,13 @@ _last_edit: dict[tuple[int, int], float] = {}
 async def edit(bot, chat_id: int, message_id: int, text: str, markup=None, *, sleep=asyncio.sleep, clock=time.monotonic) -> bool:
     """Edits one message at most once per bot_edit_interval; 'not modified' counts as success. False = the message is gone."""
     key = (chat_id, message_id)
-    wait = settings.bot_edit_interval - (clock() - _last_edit.get(key, float("-inf")))
-    if wait > 0:
-        await sleep(wait)
+    now = clock()
+    slot = max(now, _last_edit.get(key, float("-inf")) + settings.bot_edit_interval)
     if len(_last_edit) > 2000:
         _last_edit.clear()
-    _last_edit[key] = clock()
+    _last_edit[key] = slot  # reserved before the sleep: a concurrent edit takes the next slot
+    if slot > now:
+        await sleep(slot - now)
     try:
         await bot.edit_message_text(chat_id=chat_id, message_id=message_id, text=text, parse_mode="HTML", reply_markup=markup)
     except TelegramBadRequest as e:

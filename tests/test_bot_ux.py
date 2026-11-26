@@ -197,6 +197,33 @@ def test_edit_waits_between_edits_of_one_message(monkeypatch):
     assert pauses == [2.0]
 
 
+def test_concurrent_edits_of_one_message_keep_the_interval(monkeypatch):
+    from app.bot import ui
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "bot_edit_interval", 2.0)
+    ui._last_edit.clear()
+    now, times = [100.0], []
+
+    async def sleep(s):
+        wake = now[0] + s
+        await asyncio.sleep(0)  # both sleepers are waiting before the clock moves
+        now[0] = max(now[0], wake)
+
+    class TimedBot(Bot):
+        async def edit_message_text(self, **kw):
+            times.append(now[0])
+
+    async def go():
+        edit = lambda: ui.edit(TimedBot(), 1, 2, "x", sleep=sleep, clock=lambda: now[0])  # noqa: E731
+        await edit()
+        await asyncio.gather(edit(), edit())
+
+    run(go())
+
+    assert [b - a for a, b in zip(times, times[1:])] == [2.0, 2.0]
+
+
 def test_edit_not_modified_is_success_other_bad_request_is_false():
     from app.bot import ui
 
@@ -858,6 +885,61 @@ def test_batch_gives_up_waiting_and_releases_unfinished_videos_for_the_sweep(mon
     run_batch(BApi(), store, bot, [TT + "a"] * 4)
 
     assert "Ещё обрабатываются: #9" in bot.edits[-1]["text"] and store.batch == set()
+
+
+class DoneApi:
+    """Every posted link becomes a finished video."""
+
+    def __init__(self):
+        self.marked = []
+
+    async def post_link(self, tg, url):
+        return lr(ord(url[-1]))
+
+    async def get_video(self, tg, vid):
+        return video(vid, title="t")
+
+    async def mark_notified(self, tg, vid):
+        self.marked.append(vid)
+
+
+def test_batch_summary_is_sent_as_a_new_message_when_the_progress_message_cannot_be_edited():
+    api, store, bot = DoneApi(), Store(), Bot()
+    bot.edit_error = TelegramBadRequest(method=None, message="message to edit not found")
+
+    run_batch(api, store, bot, [TT + c for c in "abcd"])
+
+    assert len(bot.sent) == 2 and "Готово: сохранено 4 из 4" in bot.sent[1]["text"]
+    assert bot.sent[1]["chat_id"] == CHAT and bot.sent[1]["parse_mode"] == "HTML"
+    assert sorted(api.marked) == [97, 98, 99, 100] and store.batch == set()
+
+
+def test_batch_marks_nothing_when_the_summary_can_be_neither_edited_nor_sent():
+    class DeadBot(Bot):
+        async def send_message(self, **kw):
+            if self.sent:  # the progress message goes out, the summary does not
+                raise TelegramBadRequest(method=None, message="chat not found")
+            return await super().send_message(**kw)
+
+    api, store, bot = DoneApi(), Store(), DeadBot()
+    bot.edit_error = TelegramBadRequest(method=None, message="message to edit not found")
+
+    with pytest.raises(TelegramBadRequest):
+        run_batch(api, store, bot, [TT + c for c in "abcd"])
+
+    assert api.marked == [] and store.batch == set()  # released: the sweep sends the cards
+
+
+def test_batch_summary_with_ten_huge_rate_limited_links_fits_the_telegram_limit():
+    api = SimpleNamespace(post_link=AsyncMock(side_effect=api_error("rate_limited", 429, retry_after=17)))
+    bot = Bot()
+    links = [(f"{TT}{i}/" + "x" * 2048)[:2048] for i in range(10)]
+
+    run_batch(api, Store(), bot, links)
+
+    final = bot.edits[-1]["text"]
+    assert len(final) <= 4096
+    assert all(u[:200] in final for u in links)
 
 
 def test_progress_bar_and_plural_in_the_progress_text():
