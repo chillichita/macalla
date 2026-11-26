@@ -83,6 +83,39 @@ def test_card_error_hostile_reason_value_does_not_leak():
     assert_valid_html(text)
 
 
+# --- step 1.6 findings ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code", ["download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "transcribe_timeout", "llm_error",
+             "queue_unavailable", "internal_error"],
+)
+def test_card_every_worker_error_code_has_its_own_text(code):
+    assert "неизвестная ошибка" not in card(make_video(status="error", error_reason=code))
+
+
+@pytest.mark.parametrize("status", ["pending", "processing"])
+def test_card_unfinished_video_is_in_progress_not_an_error(status):
+    text = card(make_video(status=status, error_reason=None))
+
+    assert "Ещё обрабатывается" in text and "Не удалось" not in text
+
+
+def test_card_no_speech_without_summary_does_not_promise_one():
+    text = card(make_video(error_reason="no_speech", ai_summary=None))
+
+    assert "Речи в видео нет" in text and "резюме по описанию" not in text
+
+
+@pytest.mark.parametrize("code, retry", [("too_long", False), ("too_large", False), ("download_failed", True)])
+def test_card_retry_button_is_hidden_when_a_retry_cannot_help(code, retry):
+    from app.bot.ui import card_kb
+
+    buttons = [b.text for row in card_kb(make_video(status="error", error_reason=code)).inline_keyboard for b in row]
+
+    assert ("Повторить" in buttons) is retry and "Удалить" in buttons
+
+
 # --- K2: escaping -------------------------------------------------------------------------------
 
 

@@ -128,6 +128,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "card_head_notitle": "<b>#{id}</b>",
         "card_meta_error": "<i>Не удалось обработать: {reason}</i>",
         "card_no_speech": "<i>Речи в видео нет, резюме по описанию</i>",
+        "card_no_speech_empty": "<i>Речи в видео нет, описания тоже нет: резюме не из чего составить</i>",
+        "card_in_progress": "<i>Ещё обрабатывается. Когда закончу, пришлю результат.</i>",
         "card_tags": "{tags}",
         "card_note": "Заметка: {note}",
         "card_err_download_failed": "не удалось скачать видео",
@@ -135,6 +137,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "card_err_llm_error": "не удалось составить резюме",
         "card_err_queue_unavailable": "сервис обработки временно недоступен",
         "card_err_internal_error": "внутренняя ошибка",
+        "card_err_too_long": "ролик слишком длинный",
+        "card_err_too_large": "файл ролика слишком большой",
+        "card_err_audio_failed": "не удалось извлечь звук",
+        "card_err_transcribe_failed": "не удалось распознать речь",
         "card_err_unknown": "неизвестная ошибка",
         "dropped": "Обработаны первые {max}, остальные ссылки ({dropped} шт.) отброшены: пришлите их отдельным сообщением",
     },
@@ -155,7 +161,8 @@ def t(lang: str | None, key: str, **kw) -> str:
 
 
 CARD_MAX = 4096  # Telegram message limit, counted on the escaped text
-_ERR_CODES = ("download_failed", "transcribe_timeout", "llm_error", "queue_unavailable", "internal_error")
+_ERR_CODES = ("download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "transcribe_timeout",
+              "llm_error", "queue_unavailable", "internal_error")  # every code the worker and API write to error_reason
 
 
 def _cut(text: str, n: int) -> str:
@@ -191,9 +198,11 @@ def _card(lang: str | None, v: dict, div: int, lead: str | None) -> str:
         lines.append(f"<i>{esc(' · '.join(meta))}</i>")
     if ok:
         if v.get("error_reason") == "no_speech":
-            lines.append(t(lang, "card_no_speech"))
+            lines.append(t(lang, "card_no_speech" if v.get("ai_summary") else "card_no_speech_empty"))
         if v.get("ai_summary"):
             lines.append(f"<blockquote>{esc(_cut(v['ai_summary'], n(1500)))}</blockquote>")
+    elif v.get("status") in ("pending", "processing"):
+        lines.append(t(lang, "card_in_progress"))
     else:
         code = v.get("error_reason") if v.get("error_reason") in _ERR_CODES else "unknown"
         lines.append(t(lang, "card_meta_error", reason=Raw(t(lang, f"card_err_{code}"))))

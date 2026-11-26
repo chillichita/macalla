@@ -12,6 +12,7 @@ from app.config import settings
 
 LANG = "ru"
 RETRY_MAX = 3  # mirrors app.api.routes.MAX_RETRIES (the bot does not import the API package)
+NO_RETRY = ("too_long", "too_large")  # the same video hits the same limit again
 PAGE = 5
 MAX_TAG_BUTTONS = 30
 
@@ -46,7 +47,8 @@ def card_kb(v: dict, *, expanded: bool = False, back: bool = False) -> InlineKey
         if expanded:
             rows.append([_b("btn_delete", a="dl", v=vid)])
     elif v.get("status") == "error":
-        row = [_b("btn_retry", a="rt", v=vid)] if (v.get("retry_count") or 0) < RETRY_MAX else []
+        retry = (v.get("retry_count") or 0) < RETRY_MAX and v.get("error_reason") not in NO_RETRY
+        row = [_b("btn_retry", a="rt", v=vid)] if retry else []
         rows.append(row + [_b("btn_delete", a="dl", v=vid)])
     if back:
         rows.append([_b("btn_to_results", a="bk")])
