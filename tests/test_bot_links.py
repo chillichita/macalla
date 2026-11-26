@@ -57,7 +57,7 @@ def test_extract_links_entity_duplicate_of_text_url_is_sent_once():
     assert extract_links("link https://vm.tiktok.com/a", [ent]) == ["https://vm.tiktok.com/a"]
 
 
-@pytest.mark.parametrize("text", ["", "нет ссылок", "ftp://x.com/a", "tiktok.com/no-scheme"])
+@pytest.mark.parametrize("text", ["", "нет ссылок", "ftp://x.com/a"])
 def test_extract_links_no_http_links_returns_empty(text):
     from app.bot.links import extract_links
 
@@ -110,3 +110,27 @@ def test_unsupported_hosts_constant_matches_plan():
     from app.bot.links import UNSUPPORTED_HOSTS
 
     assert set(UNSUPPORTED_HOSTS) == {"youtube.com", "youtu.be", "instagram.com", "instagr.am"}
+
+
+# --- bare links, TikTok Lite promo, captions ---------------------------------------------------
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("vm.tiktok.com/ZMabc/", ["https://vm.tiktok.com/ZMabc/"]),
+    ("смотри www.tiktok.com/@a/video/1, круто", ["https://www.tiktok.com/@a/video/1"]),
+    ("youtu.be/abc", ["https://youtu.be/abc"]),
+    ("https://www.tiktok.com/@a/video/1", ["https://www.tiktok.com/@a/video/1"]),  # not found twice
+    ("зайди на tiktok.com или user@tiktok.com/x", []),  # a bare host without a path, an address
+])
+def test_bare_links(text, expected):
+    from app.bot.links import extract_links
+
+    assert extract_links(text) == expected
+
+
+def test_tiktok_lite_promo_link_is_dropped():
+    from app.bot.links import extract_links
+
+    text = "https://vm.tiktok.com/ZMabc/ Поделились через TikTok Lite https://www.tiktok.com/tiktoklite?x=1"
+
+    assert extract_links(text) == ["https://vm.tiktok.com/ZMabc/"]
