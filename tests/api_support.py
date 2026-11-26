@@ -63,16 +63,21 @@ class FakeRedis:
 
 
 class FakeQueue:
-    """Records enqueue(func, *args, **kwargs); `fail` makes it raise like an unreachable Redis."""
+    """Records enqueue(func, *args, **kwargs); `fail` makes it raise like an unreachable Redis.
+    `fail_after_write`: the job is recorded, the callback (a worker taking it) runs, then the reply is lost."""
 
     def __init__(self):
         self.jobs: list[tuple] = []
         self.fail = False
+        self.fail_after_write = None
 
     def enqueue(self, func, *args, **kwargs):
         if self.fail:
             raise redis.exceptions.ConnectionError("queue-secret-host:6379 refused")
         self.jobs.append((func, args, kwargs))
+        if self.fail_after_write:
+            self.fail_after_write(args[0])
+            raise redis.exceptions.TimeoutError("queue-secret-host:6379 timed out")
         return SimpleNamespace(id="job-%d" % len(self.jobs))
 
     def video_ids(self) -> list[int]:

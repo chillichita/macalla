@@ -21,13 +21,17 @@ MAX_RETRIES = 3  # manual retries per video (retry_count); the worker's own auto
 MAX_QUERY_LEN, MAX_TAG_FILTERS = 200, 10
 
 
-async def _enqueue(s: AsyncSession, queue, video_id: int) -> None:
+async def _enqueue(s: AsyncSession, queue, video_id: int, requeued: bool) -> None:
     """After commit. On failure the row goes to error, so a repeated POST or /retry queues it again."""
     try:
         await asyncio.to_thread(enqueue_video, queue, video_id)
     except Exception as e:
         log.warning("enqueue failed for video %s: %s", video_id, type(e).__name__)
-        await s.execute(update(Video).where(Video.id == video_id).values(status="error", error_reason="queue_unavailable"))
+        values = {"status": "error", "error_reason": "queue_unavailable"}
+        if requeued:
+            values["retry_count"] = Video.retry_count - 1  # no job was queued: give back what _requeue spent
+        # pending only: the job may have been written despite the error, and a worker already has the row
+        await s.execute(update(Video).where(Video.id == video_id, Video.status == "pending").values(**values))
         await s.commit()
         raise ApiError(503, "queue_unavailable")
 
@@ -100,7 +104,7 @@ async def create_link(
     status = "pending" if requeued else status
     await s.commit()
     if created or requeued:
-        await _enqueue(s, queue, vid)
+        await _enqueue(s, queue, vid, requeued)
     response.status_code = 201 if created else 200
     return LinkResult(id=vid, status=status, url=url, duplicate=not created, requeued=requeued)
 
@@ -117,7 +121,11 @@ async def list_videos(
     s: AsyncSession = Depends(get_session),
 ):
     """Search and list archived videos."""
-    if (q and (len(q) > MAX_QUERY_LEN or "\x00" in q)) or len(tag) > MAX_TAG_FILTERS or any(len(t) > 64 for t in tag):
+    if (
+        (q and (len(q) > MAX_QUERY_LEN or "\x00" in q))
+        or len(tag) > MAX_TAG_FILTERS
+        or any(len(t) > 64 or not normalize_tags([t]) for t in tag)  # a dropped filter would return the whole archive
+    ):
         raise ApiError(422, "invalid_request")
     where = [Video.user_id == user.id]
     if q:
@@ -230,5 +238,5 @@ async def retry_video(
     if not requeued:
         v = await _owned(s, user, video_id)  # 404 if foreign or missing
         raise ApiError(409, "retry_limit" if v.status == "error" else "not_retryable")
-    await _enqueue(s, queue, video_id)
+    await _enqueue(s, queue, video_id, True)
     return (await _outs(s, user, [await _owned(s, user, video_id)]))[0]

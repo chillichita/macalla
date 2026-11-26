@@ -15,6 +15,10 @@ def err(r):
     return r.json()["detail"]
 
 
+def retry_count(api, vid):
+    return api.sql("select retry_count from videos where id=:i", i=vid)[0][0]
+
+
 # --- A10 -----------------------------------------------------------------------------------------
 
 def test_new_link_returns_201_pending_row_and_one_job(api):
@@ -268,3 +272,22 @@ def test_enqueue_failure_on_requeue_of_error_row_is_503_and_row_is_error_again(a
     r = api.post_link(FULL)
     assert r.status_code == 503
     assert api.video_row(first["id"])[:2] == ("error", "queue_unavailable")
+    assert retry_count(api, first["id"]) == 0
+
+
+def test_enqueue_failure_of_new_link_does_not_decrement_retry_count(api):
+    api.queue.fail = True
+    api.post_link(FULL)
+    assert api.sql("select retry_count from videos")[0][0] == 0
+
+
+@pytest.mark.parametrize("repeat", [False, True], ids=["new_link", "requeue"])
+def test_enqueue_failure_leaves_row_already_taken_by_worker(api, repeat):
+    if repeat:
+        vid = api.post_link(FULL).json()["id"]
+        api.sql("update videos set status='error', error_reason='boom' where id=:i", i=vid)
+    api.queue.fail_after_write = lambda i: api.sql("update videos set status='processing' where id=:i", i=i)
+    assert api.post_link(FULL).status_code == 503
+    vid = api.queue.video_ids()[-1]
+    assert api.video_row(vid)[:2] == ("processing", None)
+    assert retry_count(api, vid) == int(repeat)  # the job is running, so the retry stays spent

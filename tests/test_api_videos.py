@@ -191,6 +191,13 @@ def test_tag_filter_skips_removed_links(api):
     assert api.request("GET", "/api/videos", params={"tag": "gone"}).json()["total"] == 0
 
 
+@pytest.mark.parametrize("query", ["tag=%20", "tag=", "tag=a&tag=%E2%80%8B"])
+def test_tag_filter_empty_after_normalization_is_422(api, query):
+    api.seed_tag(api.seed_video(), "a")
+    r = api.request("GET", f"/api/videos?{query}")
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "invalid_request"
+
+
 # --- A20 -----------------------------------------------------------------------------------------
 
 def test_get_foreign_and_missing_video_give_identical_404(api):
@@ -421,6 +428,14 @@ def test_retry_enqueue_failure_is_503_and_row_is_error_queue_unavailable(api):
     r = api.request("POST", f"/api/videos/{v}/retry")
     assert r.status_code == 503 and r.json()["detail"]["code"] == "queue_unavailable"
     assert api.video_row(v)[:2] == ("error", "queue_unavailable")
+
+
+def test_retry_enqueue_failure_does_not_spend_a_retry(api):
+    v = api.seed_video(status="error", error_reason="boom", retry_count=2)
+    api.queue.fail = True
+    for _ in range(2):  # the second call must not hit retry_limit
+        assert api.request("POST", f"/api/videos/{v}/retry").status_code == 503
+    assert api.sql("select retry_count from videos where id=:i", i=v)[0][0] == 2
 
 
 # --- A25 -----------------------------------------------------------------------------------------
