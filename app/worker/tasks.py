@@ -100,7 +100,8 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
             row = s.execute(update(Video).where(*_processing(video_id)).values(
                 status="done", error_reason=NO_SPEECH if res.no_speech else None, title=res.title, author=res.author,
                 duration_sec=res.duration_sec, transcript=res.transcript, language=res.language,
-                transcript_model=res.transcript_model, ai_summary=res.summary).returning(Video.edited_by_user)).first()
+                transcript_model=res.transcript_model, ai_summary=res.summary,
+                llm_input_tokens=res.input_tokens, llm_output_tokens=res.output_tokens).returning(Video.edited_by_user)).first()
             if row and not row[0]:  # row is None: deleted meanwhile, write nothing
                 attach_ai_tags(s, video_id, user_id, res.tags)
     except Exception as e:  # rolled back (deadlock, DB restart): do not leave the row in 'processing'

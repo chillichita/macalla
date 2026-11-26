@@ -62,6 +62,8 @@ class PipelineResult:
     summary: str | None
     tags: list[str]
     no_speech: bool
+    input_tokens: int | None = None  # None: the LLM was not called
+    output_tokens: int | None = None
 
 
 def clean_tags(raw: list[str], limit: int = AI_TAGS_MAX) -> list[str]:
@@ -143,7 +145,9 @@ def _data(s: str) -> str:
     return s.replace("</", "<\\/")  # data can not close the tag that wraps it
 
 
-def summarize(transcript: str, meta: dict, existing_tags: list[str]) -> Summary:
+def summarize(transcript: str, meta: dict, existing_tags: list[str]) -> tuple[Summary, int | None, int | None]:
+    """Returns the summary and the input/output tokens of the call.
+    shortcut: tokens of a failed call (invalid answer, then retried) are not counted; add a usage_log table (F23) for exact spend."""
     if not settings.anthropic_api_key:
         raise PipelineError("llm_error")
     prompt = (
@@ -160,7 +164,9 @@ def summarize(transcript: str, meta: dict, existing_tags: list[str]) -> Summary:
             tool_choice={"type": "tool", "name": "save_summary"},
             messages=[{"role": "user", "content": prompt}])
         block = next(b for b in resp.content if b.type == "tool_use" and b.name == "save_summary")
-        return Summary.model_validate(block.input)
+        usage = getattr(resp, "usage", None)
+        return (Summary.model_validate(block.input), getattr(usage, "input_tokens", None),
+                getattr(usage, "output_tokens", None))
     except Exception:  # SDK error, no tool block, invalid schema
         raise PipelineError("llm_error") from None
 
@@ -188,5 +194,5 @@ def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineRes
     meta = {k: info.get(k) for k in ("title", "uploader", "description", "tags", "duration")}
     if res.no_speech and not ((info.get("description") or "").strip() or info.get("tags")):
         return res  # nothing to summarize: still done, so the link is not lost
-    s = summarize(transcript, meta, existing_tags)
-    return replace(res, summary=s.summary, tags=clean_tags(s.tags))
+    s, tokens_in, tokens_out = summarize(transcript, meta, existing_tags)
+    return replace(res, summary=s.summary, tags=clean_tags(s.tags), input_tokens=tokens_in, output_tokens=tokens_out)

@@ -17,6 +17,7 @@ def test_tables_and_columns():
         "error_reason", "retry_count", "title", "author", "duration_sec", "transcript", "transcript_model",
         "language", "transcript_confidence", "ai_summary", "user_note", "edited_by_user", "created_at", "updated_at",
         "notified_at",  # step 1.5-B (migration 0003)
+        "llm_input_tokens", "llm_output_tokens",  # step 1.6 (migration 0004)
     } == set(T["videos"].c.keys())
     assert {"id", "telegram_id", "transcription_preset", "language", "created_at"} == set(T["users"].c.keys())
     assert {"id", "user_id", "name"} == set(T["tags"].c.keys())

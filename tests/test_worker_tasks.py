@@ -81,7 +81,7 @@ def result(**kw):
 
     base = dict(
         title="Title", author="alice", duration_sec=42, transcript="Привет мир, это транскрипт", language="ru",
-        transcript_model="base", summary="Резюме", tags=["python", "ai"], no_speech=False,
+        transcript_model="base", summary="Резюме", tags=["python", "ai"], no_speech=False, input_tokens=1200, output_tokens=150,
     )
     base.update(kw)
     return PipelineResult(**base)
@@ -127,6 +127,7 @@ def test_process_video_success_stores_result_and_ai_tags(db, monkeypatch):
     assert (row["title"], row["author"], row["duration_sec"]) == ("Title", "alice", 42)
     assert (row["transcript"], row["language"], row["transcript_model"]) == ("Привет мир, это транскрипт", "ru", "base")
     assert row["ai_summary"] == "Резюме"
+    assert (row["llm_input_tokens"], row["llm_output_tokens"]) == (1200, 150)
     assert db.links(vid) == [("ai", "ai", False), ("python", "ai", False)]
 
 

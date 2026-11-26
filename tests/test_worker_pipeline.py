@@ -130,7 +130,8 @@ class Env:
                 env.llm_calls.append(kw)
                 if env.llm_raises:
                     raise env.llm_raises
-                return SimpleNamespace(content=env.llm_content, stop_reason="tool_use")
+                usage = SimpleNamespace(input_tokens=1200, output_tokens=150)
+                return SimpleNamespace(content=env.llm_content, stop_reason="tool_use", usage=usage)
 
         return FakeAnthropic
 
@@ -392,6 +393,21 @@ def test_no_speech_with_description_summarizes_metadata_only(env):
     assert "Рецепт борща" in user_prompt(env.llm_calls[0])
     assert r.no_speech is True and r.transcript == ""
     assert r.summary
+
+
+def test_run_reports_llm_tokens(env):
+    r = env.run()
+
+    assert (r.input_tokens, r.output_tokens) == (1200, 150)
+
+
+def test_run_without_llm_call_has_no_tokens(env):
+    env.segments = []
+    env.info.update(description="", tags=[])
+
+    r = env.run()
+
+    assert env.llm_calls == [] and (r.input_tokens, r.output_tokens) == (None, None)
 
 
 @pytest.mark.parametrize("desc,tags", [("", ["борщ"]), ("#борщ", [])])
