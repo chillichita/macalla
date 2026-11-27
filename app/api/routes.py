@@ -36,7 +36,7 @@ MAX_QUERY_LEN, MAX_TAG_FILTERS = 200, 10
 
 
 # Call this after the commit; on failure the row goes to error, so that a repeated POST or /retry queues it again.
-async def _enqueue(s: AsyncSession, queue, video_id: int, requeued: bool) -> None:
+async def _enqueue(s: AsyncSession, queue, user: User, video_id: int, requeued: bool) -> None:
     try:
         await asyncio.to_thread(enqueue_video, queue, video_id)
     except Exception as e:
@@ -46,7 +46,8 @@ async def _enqueue(s: AsyncSession, queue, video_id: int, requeued: bool) -> Non
             # No job was queued, so give back the retry that _requeue spent.
             values["retry_count"] = Video.retry_count - 1
         # Update pending rows only: the job may be queued despite the error, and a worker may own the row.
-        await s.execute(update(Video).where(Video.id == video_id, Video.status == "pending").values(**values))
+        await s.execute(
+            update(Video).where(Video.id == video_id, Video.user_id == user.id, Video.status == "pending").values(**values))
         await s.commit()
         raise ApiError(503, "queue_unavailable")
 
@@ -119,7 +120,7 @@ async def create_link(
     status = "pending" if requeued else status
     await s.commit()
     if created or requeued:
-        await _enqueue(s, queue, vid, requeued)
+        await _enqueue(s, queue, user, vid, requeued)
     response.status_code = 201 if created else 200
     return LinkResult(id=vid, status=status, url=url, duplicate=not created, requeued=requeued)
 
@@ -252,5 +253,5 @@ async def retry_video(
     if not requeued:
         v = await _owned(s, user, video_id)
         raise ApiError(409, "retry_limit" if v.status == "error" else "not_retryable")
-    await _enqueue(s, queue, video_id, True)
+    await _enqueue(s, queue, user, video_id, True)
     return (await _outs(s, user, [await _owned(s, user, video_id)]))[0]

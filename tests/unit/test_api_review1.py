@@ -1,11 +1,13 @@
+import asyncio
 import http.client
 import urllib.request
+from types import SimpleNamespace
 
 import pytest
 from api_support import FULL, SHORT, VIDEO_ID
 from pydantic import ValidationError
 
-from app.api import deps, urls
+from app.api import deps, routes, urls
 from app.api.errors import ApiError
 from app.shared.schemas import LinkCreate, NotePatch, TagsPatch
 
@@ -148,3 +150,24 @@ def test_auth_throttle_is_on_by_default():
     from app.config import Settings
 
     assert Settings(_env_file=None).auth_fail_limit == 10
+
+
+def test_enqueue_failure_update_is_filtered_by_owner():
+    seen = []
+
+    class Session:
+        async def execute(self, q):
+            seen.append(q.compile())
+
+        async def commit(self):
+            pass
+
+    class Queue:
+        def enqueue(self, *a, **kw):
+            raise RuntimeError("down")
+
+    with pytest.raises(ApiError):
+        asyncio.run(routes._enqueue(Session(), Queue(), SimpleNamespace(id=77), 5, False))
+
+    (q,) = seen
+    assert "videos.user_id = " in str(q) and 77 in q.params.values()
