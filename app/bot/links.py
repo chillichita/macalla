@@ -1,17 +1,18 @@
 import re
 from urllib.parse import urlsplit
 
-MAX_LINKS = 10  # the API allows 10 POST /api/links per minute
+# The API allows 10 POST /api/links per minute.
+MAX_LINKS = 10
 UNSUPPORTED_HOSTS = ("youtube.com", "youtu.be", "instagram.com", "instagr.am")
 
 _URL = re.compile(r"https?://\S+")
-# a link pasted without the scheme: only known hosts and only with a path, so plain words like "tiktok.com" stay text
+# Match links without a scheme only for known hosts with a path, so that a plain "tiktok.com" stays text.
 _BARE = re.compile(r"(?<![\w@./:-])((?:[a-z0-9-]+\.)*(?:tiktok\.com|youtube\.com|youtu\.be|instagram\.com|instagr\.am)/\S+)", re.I)
 _TRAIL = ".,;:!?)>]»\"'"
 
 
+# The TikTok Lite share text carries a second link, to the app page and not to a video.
 def _is_lite_promo(url: str) -> bool:
-    """The 'shared via TikTok Lite' text carries a second link to the app page: not a video."""
     try:
         return urlsplit(url).path.lower().startswith("/tiktoklite")
     except ValueError:

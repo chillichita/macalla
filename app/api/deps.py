@@ -17,9 +17,8 @@ from app.config import settings
 from app.db.models import User
 from app.db.session import get_async_sessionmaker
 
-REDIS_TIMEOUTS = {"socket_connect_timeout": 2, "socket_timeout": 5}  # a hung Redis must end in 503, not hang the request
-# shortcut: in-process counter of failed keys per client IP; resets on restart and is per worker process.
-# Behind a tunnel every client shares the proxy's IP; move to Redis if the API runs with several workers.
+# A hung Redis must end in 503 instead of hanging the request.
+REDIS_TIMEOUTS = {"socket_connect_timeout": 2, "socket_timeout": 5}
 _FAILS: dict[tuple[str, int], int] = {}
 
 
@@ -57,10 +56,10 @@ async def current_user(
     s: AsyncSession = Depends(get_session),
 ) -> User:
     ip = request.client.host if request.client else "?"
-    limit = settings.auth_fail_limit  # 0 = off (API on 127.0.0.1); set it when the API is exposed
+    limit = settings.auth_fail_limit
     if limit and _auth_fails(ip) >= limit:
         raise ApiError(429, "rate_limited", headers={"Retry-After": str(60 - int(time.time()) % 60)})
-    # bytes: compare_digest raises TypeError on non-ASCII str
+    # Compare bytes, because compare_digest raises TypeError on a non-ASCII str.
     if not settings.api_key or not hmac.compare_digest((x_api_key or "").encode(), settings.api_key.encode()):
         if limit:
             _auth_fails(ip, 1)
@@ -77,7 +76,6 @@ async def current_user(
 
 
 async def rate_limited_user(user: User = Depends(current_user), r=Depends(get_redis)) -> User:
-    # shortcut: fixed 60 s window, up to 2x the limit around a window edge; move to a sliding window if that matters
     key = f"rl:links:{user.id}:{int(time.time() // 60)}"
     try:
         n = await r.incr(key)

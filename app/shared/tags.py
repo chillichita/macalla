@@ -6,7 +6,7 @@ MAX_TAGS_PER_VIDEO = 10
 
 
 def normalize_tags(raw: list[str]) -> list[str]:
-    """Control chars dropped, whitespace collapsed, casefolded, empty and duplicate names removed (order kept)."""
+    """Return casefolded names without control characters, extra spaces, empties or duplicates, keeping the order."""
     out: dict[str, None] = {}
     for t in raw:
         t = re.sub(r"\s+", " ", t)

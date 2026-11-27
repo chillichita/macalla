@@ -1,4 +1,3 @@
-"""TikTok link validation. The dedup key is the video id, so short links, m./www. hosts and tracking params all collapse."""
 import hashlib
 import http.client
 import logging
@@ -18,13 +17,16 @@ SHORT_HOSTS = frozenset({"vm.tiktok.com", "vt.tiktok.com"})
 MAX_URL_LEN = 2048
 MAX_HOPS = 5
 HOP_TIMEOUT = 10
-TOTAL_TIMEOUT = 20  # whole resolve, so a slow server cannot hold a worker thread for 5 hops x 2 methods x 10 s
-_VIDEO_PATH = re.compile(r"^/@([\w.\-]{0,64})/video/([1-9][0-9]{0,24})/?$", re.ASCII)  # ASCII digits, no leading zeros: one video, one hash
-_BAD_CHARS = re.compile(r"[\x00-\x20\x7f]")  # urlsplit drops \n and \t silently, http.client rejects them
+# This caps the whole resolve, so that a slow server cannot hold a thread for every hop and method timeout.
+TOTAL_TIMEOUT = 20
+# Accept ASCII digits without leading zeros, so that one video always gives one hash.
+_VIDEO_PATH = re.compile(r"^/@([\w.\-]{0,64})/video/([1-9][0-9]{0,24})/?$", re.ASCII)
+# urlsplit silently drops newlines and tabs, and http.client rejects them.
+_BAD_CHARS = re.compile(r"[\x00-\x20\x7f]")
 
 
 def check_host(url: str) -> str:
-    """http(s) only, no userinfo, default port, host on the allow-list. Returns the lowercased host."""
+    """Return the lowercased host, or raise ApiError 422 unless the URL passes the TikTok allow-list."""
     try:
         p = urlsplit(url)
         port = p.port
@@ -37,7 +39,8 @@ def check_host(url: str) -> str:
         raise ApiError(422, "invalid_url")
     if host not in ALLOWED_HOSTS:
         raise ApiError(422, "host_not_allowed")
-    if host in SHORT_HOSTS and p.scheme != "https":  # a plain-http hop could be rewritten on the way
+    # A plain-http hop to a short host could be rewritten on the way.
+    if host in SHORT_HOSTS and p.scheme != "https":
         raise ApiError(422, "invalid_url")
     return host
 
@@ -50,16 +53,19 @@ def parse_video(url: str) -> tuple[str, str]:
 
 
 def canonical_url(user: str, video_id: str) -> str:
-    return f"https://www.tiktok.com/@{user or '_'}/video/{video_id}"  # short links redirect to /@/video/<id>: no author
+    # Short links redirect to /@/video/<id>, which has no author.
+    return f"https://www.tiktok.com/@{user or '_'}/video/{video_id}"
 
 
 def url_hash(video_id: str) -> str:
-    return hashlib.sha256(f"tiktok:{video_id}".encode()).hexdigest()  # "tiktok:" keeps ids of future sources apart
+    # The "tiktok:" prefix keeps the ids of future sources apart.
+    return hashlib.sha256(f"tiktok:{video_id}".encode()).hexdigest()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **kw):
-        return None  # 3xx surfaces as HTTPError so every hop can be checked before it is requested
+        # Returning None surfaces a 3xx as HTTPError, so each hop is checked before it is requested.
+        return None
 
 
 def _next_location(opener, url: str, deadline: float) -> str:
@@ -76,7 +82,8 @@ def _next_location(opener, url: str, deadline: float) -> str:
                 return e.headers["Location"]
             if e.code == 405 and method == "HEAD":
                 continue
-        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:  # timeouts and resets are OSError
+        # Timeouts and resets arrive as OSError, not only as URLError.
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
             log.warning("resolve failed: %s", type(e).__name__)
             raise ApiError(502, "resolve_failed")
         raise ApiError(422, "unresolved_link")
@@ -84,7 +91,8 @@ def _next_location(opener, url: str, deadline: float) -> str:
 
 
 def resolve_short_link(url: str) -> str:
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)  # no proxy from the environment
+    # The empty ProxyHandler stops a proxy from the environment being used.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
     deadline = time.monotonic() + TOTAL_TIMEOUT
     cur = url
     for _ in range(MAX_HOPS):
@@ -101,7 +109,7 @@ def resolve_short_link(url: str) -> str:
 
 
 def validate_and_hash(raw: str, resolve: Callable[[str], str] = resolve_short_link) -> tuple[str, str]:
-    """Returns (canonical url, url_hash). The resolver is only called for short hosts; its result is re-checked."""
+    """Return (canonical url, url_hash), or raise ApiError for a rejected or unresolvable link."""
     if len(raw) > MAX_URL_LEN:
         raise ApiError(422, "invalid_url")
     raw = raw.strip()
@@ -109,7 +117,8 @@ def validate_and_hash(raw: str, resolve: Callable[[str], str] = resolve_short_li
         raise ApiError(422, "invalid_url")
     try:
         short = check_host(raw) in SHORT_HOSTS
-    except ApiError as e:  # host_not_allowed is reserved for redirect targets; a foreign link is just unsupported
+    # host_not_allowed is reserved for redirect targets; a foreign link is just unsupported.
+    except ApiError as e:
         raise ApiError(422, "invalid_url") if e.code == "host_not_allowed" else e
     final = resolve(raw) if short else raw
     check_host(final)

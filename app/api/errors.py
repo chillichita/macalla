@@ -41,5 +41,5 @@ def register(app: FastAPI) -> None:
         return JSONResponse({"detail": {"code": "invalid_request", "message": MESSAGES["invalid_request"]}}, 422)
 
     @app.exception_handler(Exception)
-    async def _unexpected(_: Request, e: Exception):  # uniform body, no exception text; the server log still gets the traceback
+    async def _unexpected(_: Request, e: Exception):
         return JSONResponse({"detail": {"code": "internal_error", "message": MESSAGES["internal_error"]}}, 500)

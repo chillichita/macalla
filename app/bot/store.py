@@ -1,13 +1,14 @@
-"""Which Telegram message shows which video, and which videos belong to a running batch (Redis, short TTL)."""
 from app.config import settings
 
-BATCH_TTL = 3600  # a batch task that dies leaves its keys behind for at most this long, then the sweep sends plain cards
+# A batch task that dies leaves its keys for at most this long, then the sweep sends plain cards.
+BATCH_TTL = 3600
 
 
 class Store:
     def __init__(self, redis):
         self._r = redis
 
+    # The finished card later replaces the message recorded here.
     async def set_msg(self, video_id: int, chat_id: int, message_id: int) -> None:
         await self._r.set(f"macalla:bot:msg:{video_id}", f"{chat_id}:{message_id}", ex=settings.bot_msg_ttl)
 

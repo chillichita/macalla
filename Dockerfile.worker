@@ -4,7 +4,6 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PLAYWRIGHT_BROWSERS_PATH=/ms-pl
 WORKDIR /app
 RUN useradd -m app
 
-# FFmpeg for audio extraction
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 
 COPY requirements/constraints.txt requirements/common.txt requirements/worker.txt ./requirements/
@@ -13,10 +12,10 @@ RUN pip install --no-cache-dir -c requirements/constraints.txt -r requirements/w
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*
 
-# Pre-create so the hf_cache named volume is not mounted root-owned
+# Pre-create the directory, so that the hf_cache named volume is not mounted root-owned.
 RUN mkdir -p /home/app/.cache/huggingface && chown -R app:app /home/app/.cache
 
 COPY --chown=app:app app ./app
 USER app
-# requeue stale rows now and every 10 min (a failure must not stop the worker); exec so rq is PID 1 and receives SIGTERM (graceful stop)
+# Requeue stale rows now and every 10 min, ignoring failures; exec makes rq PID 1, so that it receives SIGTERM.
 CMD ["sh", "-c", "python -m app.worker.requeue; (while sleep 600; do python -m app.worker.requeue; done) & exec rq worker --with-scheduler --url \"$REDIS_URL\" \"$QUEUE_NAME\""]

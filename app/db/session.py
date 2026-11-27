@@ -1,4 +1,3 @@
-"""Engines are created lazily: nothing connects at import, and an RQ work-horse (forked per job) builds its own pool."""
 from functools import cache
 
 from sqlalchemy import create_engine
@@ -10,10 +9,10 @@ from app.config import settings
 
 
 def with_driver(url: str | URL, driver: str) -> URL:
-    """One DB_URL setting, any driver: the API uses asyncpg, the worker and Alembic use psycopg."""
     return make_url(url).set(drivername=f"postgresql+{driver}")
 
 
+# Engines are built lazily: nothing connects at import, and each forked RQ work-horse gets its own pool.
 @cache
 def get_async_sessionmaker() -> async_sessionmaker:
     return async_sessionmaker(create_async_engine(with_driver(settings.db_url, "asyncpg"), pool_pre_ping=True), expire_on_commit=False)

@@ -63,19 +63,21 @@ services:
     restart: unless-stopped
     logging: *logging
     stop_grace_period: 60s
-    shm_size: 1gb # Chromium (Playwright fallback) crashes with the default 64MB /dev/shm
+    # Chromium (the Playwright fallback) crashes with the default 64 MB /dev/shm.
+    shm_size: 1gb
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
       WHISPER_MODEL: ${WHISPER_MODEL:-base}
       QUEUE_NAME: macalla-tasks
-      DB_URL: postgresql+psycopg://macalla:${DB_PASSWORD}@postgres:5432/macalla # sync driver
+      # The worker needs the synchronous psycopg driver.
+      DB_URL: postgresql+psycopg://macalla:${DB_PASSWORD}@postgres:5432/macalla
       REDIS_URL: redis://redis:6379/0
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    # Whisper model download, slow first start
+    # The volume keeps the Whisper model, whose download makes the first start slow.
     volumes:
       - hf_cache:/home/app/.cache/huggingface
 

@@ -8,7 +8,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-# Deterministic constraint names: Alembic can drop/alter them later.
+# Deterministic constraint names let Alembic drop or alter them later.
 NAMING = {
     "pk": "pk_%(table_name)s",
     "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
@@ -17,9 +17,7 @@ NAMING = {
     "ix": "ix_%(table_name)s_%(column_0_name)s",
 }
 
-# gin_trgm_ops stays inside the expression: SQLAlchemy ignores postgresql_ops for expressions, so
-# tests/integration/test_db_migration.py::test_search_index_definition pins the real index instead of Alembic compare.
-# The 1.3 search query must use this exact expression to hit the index.
+# Search queries must use this exact expression to hit ix_videos_search_trgm.
 SEARCH_EXPR = "(coalesce(transcript, '') || ' ' || coalesce(ai_summary, '') || ' ' || coalesce(user_note, ''))"
 
 TS = dict(type_=DateTime(timezone=True), server_default=func.now())
@@ -48,6 +46,7 @@ class Video(Base):
         Index("ix_videos_url_hash", "url_hash"),
         Index("ix_videos_status", "status"),
         Index("ix_videos_created_at", "created_at"),
+        # gin_trgm_ops stays in the expression because SQLAlchemy ignores postgresql_ops there.
         Index(
             "ix_videos_search_trgm", text(SEARCH_EXPR + " gin_trgm_ops"), postgresql_using="gin"
         ),
@@ -73,11 +72,11 @@ class Video(Base):
     ai_summary: Mapped[str | None] = mapped_column(Text)
     user_note: Mapped[str | None] = mapped_column(Text)
     edited_by_user: Mapped[bool] = mapped_column(Boolean, server_default="false")
-    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the bot sent the result card
-    llm_input_tokens: Mapped[int | None] = mapped_column(Integer)  # of the summary call that produced ai_summary
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Token counts cover only the summary call that produced ai_summary.
+    llm_input_tokens: Mapped[int | None] = mapped_column(Integer)
     llm_output_tokens: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(**TS)
-    # ORM-level only; raw SQL updates do not bump it (shortcut: add a DB trigger if that matters).
     updated_at: Mapped[datetime] = mapped_column(onupdate=func.now(), **TS)
 
 
@@ -97,5 +96,5 @@ class VideoTag(Base):
     video_id: Mapped[int] = mapped_column(ForeignKey("videos.id", ondelete="CASCADE"), primary_key=True)
     tag_id: Mapped[int] = mapped_column(ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True, index=True)
     origin: Mapped[str] = mapped_column(String)
-    # AI link the user removed: kept so a worker re-run does not add it again
+    # A removed AI link stays in the table, so that a worker re-run does not add it again.
     removed: Mapped[bool] = mapped_column(Boolean, server_default="false")

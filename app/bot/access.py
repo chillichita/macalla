@@ -1,9 +1,9 @@
-"""One whitelist check for every update (messages and callbacks): strangers and group chats get no reply at all."""
 from aiogram import BaseMiddleware
 
 from app.config import settings
 
 
+# Strangers and group chats get no reply at all, to messages and callbacks alike.
 class AccessMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
         user, chat = data.get("event_from_user"), data.get("event_chat")

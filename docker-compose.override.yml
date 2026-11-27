@@ -1,7 +1,7 @@
-# Local dev only (auto-loaded by `docker compose up`). On a server use: docker compose -f docker-compose.yml up
-# Standard host ports, loopback only. If a bind error appears, another local Postgres/Redis owns the port.
+# This file is for local development; on a server run `docker compose -f docker-compose.yml up`.
 services:
   postgres:
+    # Data stores listen on loopback only; a bind error means another local Postgres or Redis owns the port.
     ports:
       - "127.0.0.1:5432:5432"
   redis:

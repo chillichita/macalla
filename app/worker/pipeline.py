@@ -1,7 +1,3 @@
-"""Video pipeline without a DB: yt-dlp -> ffmpeg -> faster-whisper -> Claude (step 1.4-A). Reference: probe.py.
-
-Errors carry only a short code (it goes to videos.error_reason): never URLs, paths or exception text.
-"""
 import json
 import subprocess
 import tempfile
@@ -17,8 +13,9 @@ from rq.timeouts import JobTimeoutException
 from app.config import settings
 from app.shared.tags import MAX_TAG_LEN, normalize_tags
 
-TRANSIENT = {"download_failed", "transcribe_failed", "llm_error"}  # worth an RQ retry
-NO_SPEECH = "no_speech"  # flag in error_reason of a done video, not an error
+TRANSIENT = {"download_failed", "transcribe_failed", "llm_error"}
+# This flags a done video in error_reason and is not an error.
+NO_SPEECH = "no_speech"
 AI_TAGS_MAX = 5
 NO_SPEECH_PROB = 0.6
 MIN_TRANSCRIPT_CHARS = 5
@@ -41,11 +38,12 @@ TOOL = {
 }
 
 
+# The code goes to videos.error_reason, so it must never hold URLs, paths or exception text.
 class PipelineError(Exception):
     def __init__(self, code: str, retry: bool = True):
         super().__init__(code)
         self.code = code
-        self.transient = retry and code in TRANSIENT  # retry=False: this failure would only repeat
+        self.transient = retry and code in TRANSIENT
 
 
 class Summary(BaseModel):
@@ -55,12 +53,14 @@ class Summary(BaseModel):
 
     @field_validator("summary", mode="before")
     @classmethod
-    def _cut(cls, v):  # a long answer is not worth another download and transcription
+    # Cut a long answer instead of failing: it is not worth another download and transcription.
+    def _cut(cls, v):
         return v.strip()[:SUMMARY_MAX] if isinstance(v, str) else v
 
     @field_validator("tags", mode="before")
     @classmethod
-    def _split(cls, v):  # "a, b" or '["a", "b"]' instead of a list: salvaged for the same reason
+    # Salvage tags sent as one string: that is not worth another download and transcription either.
+    def _split(cls, v):
         return [t.strip(" \n\"'[]") for t in v.split(",")] if isinstance(v, str) else v
 
 
@@ -75,7 +75,8 @@ class PipelineResult:
     summary: str | None
     tags: list[str]
     no_speech: bool
-    input_tokens: int | None = None  # None: the LLM was not called
+    # Token counts stay None when the LLM was not called.
+    input_tokens: int | None = None
     output_tokens: int | None = None
 
 
@@ -83,19 +84,20 @@ def clean_tags(raw: list[str], limit: int = AI_TAGS_MAX) -> list[str]:
     return [t for t in normalize_tags(raw) if len(t) <= MAX_TAG_LEN][:limit]
 
 
+# NUL breaks the database write and U+202E reorders shown text, so control and format characters are dropped.
 def _clean_text(s: str | None) -> str | None:
-    """Drops control and format characters (NUL breaks the DB write, U+202E reorders shown text); keeps newline and tab."""
     if not isinstance(s, str):
         return s
     return "".join(c for c in s if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf"))
 
 
 def _ytdlp(args: list[str], url: str) -> subprocess.CompletedProcess:
-    # "--" keeps the URL from being read as an option; list args, no shell
+    # "--" keeps the URL from being read as an option, and list arguments avoid a shell.
     try:
         return subprocess.run(["yt-dlp", *args, "--", url], capture_output=True, text=True,
                               timeout=settings.download_timeout, check=True)
-    except (subprocess.SubprocessError, OSError):  # not Exception: RQ's JobTimeoutException must pass through
+    # Do not catch Exception here: RQ's JobTimeoutException must pass through.
+    except (subprocess.SubprocessError, OSError):
         raise PipelineError("download_failed") from None
 
 
@@ -117,7 +119,7 @@ def fetch_info(url: str) -> dict:
 
 def download(url: str, out: Path) -> None:
     _ytdlp(["-f", "best[ext=mp4]", "-o", str(out), "--no-playlist", "--max-filesize", f"{settings.max_filesize_mb}M"], url)
-    # yt-dlp skips an oversized file with exit code 0 and writes nothing
+    # yt-dlp skips an oversized file with exit code 0 and writes nothing.
     if not out.exists() or out.stat().st_size == 0:
         raise PipelineError("too_large")
 
@@ -147,14 +149,14 @@ def _whisper(audio: Path, out: dict) -> None:
 
 
 def transcribe(audio: Path, duration: float | None = None) -> tuple[str, str | None]:
-    """Returns ("", language) when there is no speech (VAD, no_speech_prob, minimum length)."""
+    """Return (text, language), with empty text when there is no speech; raise PipelineError on failure."""
     out: dict = {}
     t = threading.Thread(target=_whisper, args=(audio, out), daemon=True)
     t.start()
-    t.join(max(settings.transcribe_timeout, 2 * (duration or 0)))  # slow CPU models: limit grows with the video
-    # shortcut: the hung thread is not killed; the RQ work-horse (one fork per job) exits and takes it along
+    # Slow CPU models need a limit that grows with the video.
+    t.join(max(settings.transcribe_timeout, 2 * (duration or 0)))
     if t.is_alive():
-        raise PipelineError("transcribe_timeout")  # final: a retry of the same slow audio would not help
+        raise PipelineError("transcribe_timeout")
     if "res" not in out:
         raise PipelineError("transcribe_failed")
     text, language = out["res"]
@@ -162,12 +164,12 @@ def transcribe(audio: Path, duration: float | None = None) -> tuple[str, str | N
 
 
 def _data(s: str) -> str:
-    return s.replace("</", "<\\/")  # data can not close the tag that wraps it
+    # Data must not be able to close the tag that wraps it.
+    return s.replace("</", "<\\/")
 
 
 def summarize(transcript: str, meta: dict, existing_tags: list[str]) -> tuple[Summary, int | None, int | None]:
-    """Returns the summary and the input/output tokens of the call.
-    shortcut: tokens of a failed call (invalid answer, then retried) are not counted; add a usage_log table (F23) for exact spend."""
+    """Return (summary, input tokens, output tokens); raise PipelineError, or let RQ's job timeout through."""
     if not settings.anthropic_api_key:
         raise PipelineError("llm_error", retry=False)
     prompt = (
@@ -188,20 +190,20 @@ def summarize(transcript: str, meta: dict, existing_tags: list[str]) -> tuple[Su
         usage = getattr(resp, "usage", None)
         return (Summary.model_validate(block.input), getattr(usage, "input_tokens", None),
                 getattr(usage, "output_tokens", None))
-    except Exception as e:  # SDK error, no tool block, invalid schema
-        # the SDK re-raises whatever interrupts a request as APIConnectionError, RQ's job timeout too
+    except Exception as e:
+        # The SDK re-raises whatever interrupts a request as APIConnectionError, RQ's job timeout too.
         for err in (e, e.__cause__):
             if isinstance(err, JobTimeoutException):
                 raise err
-        # an answer cut off by max_tokens would be cut off again
+        # An answer cut off by max_tokens would be cut off again.
         raise PipelineError("llm_error", retry=getattr(resp, "stop_reason", None) != "max_tokens") from None
 
 
 def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineResult], None] | None = None,
         pace: Callable[[], None] | None = None) -> PipelineResult:
-    with tempfile.TemporaryDirectory(prefix="macalla_") as tmp:  # removed on any outcome
+    with tempfile.TemporaryDirectory(prefix="macalla_") as tmp:
         if pace:
-            pace()  # shared pause between TikTok requests
+            pace()
         info = fetch_info(url)
         video, audio = Path(tmp) / "v.mp4", Path(tmp) / "a.mp3"
         download(url, video)
@@ -220,7 +222,8 @@ def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineRes
 
     meta = {k: info.get(k) for k in ("title", "uploader", "description", "tags", "duration")}
     if res.no_speech and not ((info.get("description") or "").strip() or info.get("tags")):
-        return res  # nothing to summarize: still done, so the link is not lost
+        # With nothing to summarize the video still ends as done, so that the link is not lost.
+        return res
     s, tokens_in, tokens_out = summarize(transcript, meta, existing_tags)
     return replace(res, summary=_clean_text(s.summary), tags=clean_tags(s.tags), input_tokens=tokens_in,
                    output_tokens=tokens_out)

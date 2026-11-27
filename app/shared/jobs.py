@@ -2,7 +2,8 @@ from rq import Retry
 
 from app.config import settings
 
-JOB = "app.worker.tasks.process_video"  # by name: the API image does not import worker dependencies
+# The job is addressed by name because the API image has no worker dependencies.
+JOB = "app.worker.tasks.process_video"
 
 
 def retry_policy() -> Retry:

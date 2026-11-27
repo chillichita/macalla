@@ -4,8 +4,8 @@ from typing import Any
 import aiohttp
 
 
+# Hold only the status and code, so that the body, URL and key never reach str() or logs.
 class BotApiError(Exception):
-    """Only status and code: the body, URL and key never reach str() or logs."""
 
     def __init__(self, status: int, code: str, retry_after: int | None = None):
         super().__init__(f"api error {status} {code}")
@@ -14,7 +14,7 @@ class BotApiError(Exception):
 
 class ApiClient:
     def __init__(self, base_url: str, api_key: str, session: aiohttp.ClientSession | None = None, timeout: float = 40):
-        # 40 s: the API resolves short links for up to 20 s
+        # The default timeout must outlast the 20 s the API may spend resolving a short link.
         self._base, self._key, self._session, self._timeout = base_url.rstrip("/"), api_key, session, timeout
 
     async def request(self, method: str, path: str, telegram_id: int, *, json=None, params=None) -> Any:
@@ -35,7 +35,8 @@ class ApiClient:
                     retry_after = None
                 raise BotApiError(r.status, str(code), retry_after)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
-            raise BotApiError(0, "api_unavailable") from None  # the original text holds host and port
+            # The original exception text holds the host and port.
+            raise BotApiError(0, "api_unavailable") from None
 
     async def post_link(self, telegram_id: int, url: str) -> dict:
         return await self.request("POST", "/api/links", telegram_id, json={"url": url, "source": "tiktok"})
