@@ -1,6 +1,6 @@
 import pytest
-
 from api_support import FakeQueue
+
 from integration.test_worker_tasks import TG_A, TG_B, Db, db  # noqa: F401
 
 # This must exceed stale_after().

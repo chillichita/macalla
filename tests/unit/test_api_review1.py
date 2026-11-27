@@ -2,12 +2,13 @@ import http.client
 import urllib.request
 
 import pytest
+from api_support import FULL, SHORT, VIDEO_ID
 from pydantic import ValidationError
 
-from api_support import FULL, SHORT, VIDEO_ID
 from app.api import deps, urls
 from app.api.errors import ApiError
 from app.shared.schemas import LinkCreate, NotePatch, TagsPatch
+
 
 def no_net(url):
     raise AssertionError("resolver must not be called")

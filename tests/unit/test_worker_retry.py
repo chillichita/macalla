@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 from redis.lock import Lock
-
 from redis_support import FakeLockRedis
+
 from unit.test_worker_pipeline import URL, env  # noqa: F401
 
 PACE_KEY = "macalla:pace"
@@ -30,9 +30,9 @@ def test_job_constant_is_process_video_dotted_path():
 
 
 def test_enqueue_video_passes_timeout_and_retry_policy():
+    from api_support import FakeQueue
     from rq import Retry
 
-    from api_support import FakeQueue
     from app.shared.jobs import JOB, enqueue_video
 
     q = FakeQueue()

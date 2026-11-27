@@ -1,7 +1,6 @@
 import re
 
 import pytest
-
 from conftest import read
 
 SERVICES = ["postgres", "redis", "api", "worker", "bot"]

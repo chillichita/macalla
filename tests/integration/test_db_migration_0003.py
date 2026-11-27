@@ -1,8 +1,8 @@
 from alembic import command
 from sqlalchemy import text
 
-from integration.test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401
 from app.db.models import Video
+from integration.test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401
 
 
 def notified_column(engine):

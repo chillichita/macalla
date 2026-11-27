@@ -5,11 +5,15 @@ import re
 import time
 import weakref
 
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import (
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramRetryAfter,
+)
 from redis.exceptions import RedisError
 
-from app.bot.api_client import BotApiError
 from app.bot import ui
+from app.bot.api_client import BotApiError
 from app.bot.messages import DEFAULT_LANG, card_text, t
 from app.config import settings
 from app.shared.schemas import FINAL_STATUSES

@@ -8,7 +8,6 @@ from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage
 from aiogram.types import CallbackQuery, Chat, Message, MessageEntity, Update, User
-
 from bot_support import ALLOWED, STRANGER, make_video
 from conftest import FakeStore
 

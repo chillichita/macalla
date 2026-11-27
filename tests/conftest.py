@@ -125,11 +125,10 @@ def api_dburl():
 @pytest.fixture
 def api(api_dburl, monkeypatch):
     """Yield an API client on the throwaway database, truncating the tables before and after."""
+    from api_support import Api
     from sqlalchemy import create_engine
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
-
-    from api_support import Api
 
     _patch_settings(monkeypatch)
     app, deps = _app_and_deps()

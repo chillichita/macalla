@@ -1,7 +1,6 @@
 import re
 
 import pytest
-
 from api_support import ALLOWED, FULL
 
 ENDPOINTS = [

@@ -1,5 +1,4 @@
 import pytest
-
 from conftest import ROOT, read
 
 KINDS = ["api", "bot", "worker"]

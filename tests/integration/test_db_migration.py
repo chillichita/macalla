@@ -6,6 +6,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
+from conftest import ROOT
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -13,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db.models import Base, User, Video
-from conftest import ROOT
 
 SEARCH = "(coalesce(transcript,'') || ' ' || coalesce(ai_summary,'') || ' ' || coalesce(user_note,''))"
 

@@ -1,6 +1,6 @@
 import pytest
-
 from api_support import FULL, TG_A
+
 
 @pytest.mark.parametrize("tg", [999999, "abc", None])
 def test_rejected_telegram_id_creates_no_user_row(api, tg):

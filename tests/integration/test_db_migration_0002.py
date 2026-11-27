@@ -3,8 +3,8 @@ from alembic import command
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from integration.test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401
 from app.db.models import Video
+from integration.test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401
 
 
 def removed_column(engine):

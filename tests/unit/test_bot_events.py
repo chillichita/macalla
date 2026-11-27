@@ -3,13 +3,29 @@ from types import SimpleNamespace
 
 import pytest
 import redis.exceptions
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter
+from aiogram.exceptions import (
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramNetworkError,
+    TelegramRetryAfter,
+)
 from aiohttp import web
-
 from bot_support import (
-    ALLOWED, NOW, STRANGER, FakeApi, FakeBot, FakeRedis, Sleeper, api_error, eid, fields, make_video, run_until_cancel,
+    ALLOWED,
+    NOW,
+    STRANGER,
+    FakeApi,
+    FakeBot,
+    FakeRedis,
+    Sleeper,
+    api_error,
+    eid,
+    fields,
+    make_video,
+    run_until_cancel,
 )
 from conftest import FakeStore
+
 from unit.test_bot_api_client import KEY, _error_of, _run
 
 

@@ -6,13 +6,26 @@ from sqlalchemy import delete, exists, func, literal_column, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import current_user, get_queue, get_resolver, get_session, rate_limited_user
+from app.api.deps import (
+    current_user,
+    get_queue,
+    get_resolver,
+    get_session,
+    rate_limited_user,
+)
 from app.api.errors import ApiError
 from app.api.urls import validate_and_hash
 from app.db.models import SEARCH_EXPR, Tag, User, Video, VideoTag
 from app.shared.jobs import enqueue_video
 from app.shared.schemas import (
-    FINAL_STATUSES, MAX_RETRIES, LinkCreate, LinkResult, NotePatch, TagsPatch, VideoList, VideoOut,
+    FINAL_STATUSES,
+    MAX_RETRIES,
+    LinkCreate,
+    LinkResult,
+    NotePatch,
+    TagsPatch,
+    VideoList,
+    VideoOut,
 )
 from app.shared.tags import MAX_TAG_LEN, MAX_TAGS_PER_VIDEO, normalize_tags
 

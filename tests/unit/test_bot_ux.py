@@ -8,7 +8,6 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
-
 from bot_support import ALLOWED, STRANGER, FakeApi, api_error, make_video
 from conftest import FakeStore
 

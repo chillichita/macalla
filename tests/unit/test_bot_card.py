@@ -1,7 +1,6 @@
 import re
 
 import pytest
-
 from bot_support import make_video
 
 ALLOWED_TAGS = re.compile(r"</?(b|i|code|blockquote)>")

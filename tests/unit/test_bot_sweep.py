@@ -2,8 +2,16 @@ import asyncio
 
 import pytest
 from aiogram.exceptions import TelegramNetworkError
-
-from bot_support import ALLOWED, STRANGER, FakeApi, FakeBot, Sleeper, api_error, make_video, run_until_cancel
+from bot_support import (
+    ALLOWED,
+    STRANGER,
+    FakeApi,
+    FakeBot,
+    Sleeper,
+    api_error,
+    make_video,
+    run_until_cancel,
+)
 from conftest import FakeStore
 
 OTHER = 222

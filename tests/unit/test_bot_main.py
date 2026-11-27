@@ -2,7 +2,6 @@ import asyncio
 import logging
 
 import pytest
-
 from conftest import ROOT
 
 SECRET_KEY = "api-key-must-not-leak-123"

@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import pytest
 import redis.exceptions
 from redis.lock import Lock
-
 from redis_support import FakeLockRedis
 from unit.test_worker_pipeline import env, tool_block  # noqa: F401
+
 from integration.test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401
 
 TRANSIENT = ["download_failed", "transcribe_failed", "llm_error"]

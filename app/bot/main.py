@@ -6,15 +6,13 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import BotCommand
-
 from redis.asyncio import Redis
 
-from app.bot import callbacks, events
+from app.bot import callbacks, commands, events
 from app.bot.access import AccessMiddleware
-from app.bot.store import Store
 from app.bot.api_client import ApiClient
-from app.bot import commands
 from app.bot.handlers import router
+from app.bot.store import Store
 from app.config import settings
 
 log = logging.getLogger("macalla.bot")

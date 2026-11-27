@@ -1,6 +1,6 @@
 import pytest
-
 from api_support import TG_A
+
 
 def test_video_out_has_optional_notified_at_defaulting_to_none():
     from app.shared.schemas import VideoOut

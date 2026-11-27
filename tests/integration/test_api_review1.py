@@ -1,6 +1,6 @@
 import pytest
-
 from api_support import FULL
+
 
 @pytest.mark.parametrize("count,code", [(0, 202), (2, 202), (3, 409)])
 def test_retry_is_limited_to_three_attempts(api, count, code):

@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-
 from bot_support import make_video
 
 ALLOWED = 111
@@ -217,8 +216,8 @@ def test_list_shows_at_most_three_tags_per_entry():
 
 
 def test_list_text_hostile_title_author_tags_escaped_once():
-    from app.bot.messages import t  # noqa: F401
     from app.bot.commands import list_text
+    from app.bot.messages import t  # noqa: F401
 
     data = listing(1, title=HOSTILE, author=HOSTILE, ai_tags=[HOSTILE], user_tags=["<i>t</i> & co"])
 
@@ -646,11 +645,11 @@ def test_help_lists_all_commands():
 
 def test_main_includes_commands_router_before_handlers_router(monkeypatch):
     import redis.asyncio
+    from bot_support import FakeRedis
 
     from app.bot import commands, handlers
     from app.bot import main as bot_main
     from app.config import settings
-    from bot_support import FakeRedis
 
     included = []
 
