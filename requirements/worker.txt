@@ -1,4 +1,4 @@
--r requirements-common.txt
+-r common.txt
 anthropic>=0.40
 yt-dlp>=2024
 curl_cffi>=0.16

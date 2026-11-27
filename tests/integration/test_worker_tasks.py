@@ -5,8 +5,6 @@ import itertools
 import pytest
 from sqlalchemy import text
 
-pytestmark = pytest.mark.docker
-
 ERROR_CODES = ["download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "llm_error", "internal_error"]
 TG_A, TG_B = 111, 222
 _n = itertools.count(1)

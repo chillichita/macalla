@@ -10,7 +10,6 @@ import pytest
 
 from conftest import ROOT
 
-pytestmark = [pytest.mark.docker, pytest.mark.slow]
 CORE = ["postgres", "redis", "api", "worker"]
 
 

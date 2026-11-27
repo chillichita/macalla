@@ -18,7 +18,7 @@ NAMING = {
 }
 
 # gin_trgm_ops stays inside the expression: SQLAlchemy ignores postgresql_ops for expressions, so
-# tests/test_db_migration.py::test_search_index_definition pins the real index instead of Alembic compare.
+# tests/integration/test_db_migration.py::test_search_index_definition pins the real index instead of Alembic compare.
 # The 1.3 search query must use this exact expression to hit the index.
 SEARCH_EXPR = "(coalesce(transcript, '') || ' ' || coalesce(ai_summary, '') || ' ' || coalesce(user_note, ''))"
 

@@ -11,7 +11,7 @@ import pytest
 from redis.lock import Lock
 
 from redis_support import FakeLockRedis
-from test_worker_pipeline import URL, env  # noqa: F401  (env fixture is reused for run(pace=))
+from unit.test_worker_pipeline import URL, env  # noqa: F401  (env fixture is reused for run(pace=))
 
 PACE_KEY = "macalla:pace"
 

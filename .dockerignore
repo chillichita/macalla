@@ -4,9 +4,7 @@
 .gitignore
 .gitattributes
 .env
-links.txt
-results.json
-Requirements Document/
+local/
 __pycache__/
 *.pyc
 *.pyo
@@ -14,8 +12,7 @@ hf_home/
 .DS_Store
 *.md
 probe.py
-requirements-probe.txt
-work docs/
+requirements/probe.txt
 *.log
 .claude/
 .env.*

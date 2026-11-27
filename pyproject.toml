@@ -1,0 +1,11 @@
+[project]
+name = "macalla"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "docker: needs a running Docker daemon (builds/starts the stack)",
+    "slow: slow test",
+]
+pythonpath = ["tests"]

@@ -1,9 +1,7 @@
 """Step 1.5-C: bot commands (C1-C14). Telegram Message and ApiClient are fakes; the ApiClient methods (C14) hit a local aiohttp server."""
 import asyncio
 import re
-import sys
 from contextlib import asynccontextmanager
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -11,8 +9,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bot_support import make_video  # noqa: E402
+from bot_support import make_video
 
 ALLOWED = 111
 STRANGER = 999

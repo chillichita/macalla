@@ -1,13 +1,10 @@
 """Step 1.5-B live checks (N2): migration 0003 adds videos.notified_at and backfills finished rows. Needs Postgres;
 uses a throwaway database. Fixtures dburl/cfg/engine/s are reused from test_db_migration."""
-import pytest
 from alembic import command
 from sqlalchemy import text
 
-from test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401  (fixtures)
+from integration.test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401  (fixtures)
 from app.db.models import Video
-
-pytestmark = pytest.mark.docker
 
 
 def notified_column(engine):

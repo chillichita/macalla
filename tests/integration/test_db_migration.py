@@ -17,8 +17,6 @@ from app.config import settings
 from app.db.models import Base, User, Video
 from conftest import ROOT
 
-pytestmark = pytest.mark.docker
-
 SEARCH = "(coalesce(transcript,'') || ' ' || coalesce(ai_summary,'') || ' ' || coalesce(user_note,''))"
 
 

@@ -15,6 +15,18 @@ def read(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
 
 
+@pytest.hookimpl(tryfirst=True)  # before `-m` deselects by mark
+def pytest_collection_modifyitems(items):
+    """The folder decides the marks: integration/ and e2e/ need Docker, e2e/ is also slow."""
+    for item in items:
+        folder = item.path.relative_to(ROOT / "tests").parts[0]
+        if folder in ("integration", "e2e"):
+            item.add_marker(pytest.mark.docker)
+        if folder == "e2e":
+            item.add_marker(pytest.mark.slow)
+    items.sort(key=lambda i: i.get_closest_marker("slow") is not None)  # e2e last: it stops the stack, Postgres included
+
+
 @pytest.fixture(scope="session")
 def compose():
     return yaml.safe_load(read("docker-compose.yml"))

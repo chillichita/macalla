@@ -4,10 +4,8 @@ import pytest
 from redis.lock import Lock
 
 from redis_support import FakeStreamRedis
-from test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401  (db is a fixture)
-from test_worker_tasks_b import go, lock_for, start
-
-pytestmark = pytest.mark.docker
+from integration.test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401  (db is a fixture)
+from integration.test_worker_tasks_b import go, lock_for, start
 
 
 @pytest.fixture

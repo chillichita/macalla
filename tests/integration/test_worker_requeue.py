@@ -2,9 +2,7 @@
 import pytest
 
 from api_support import FakeQueue
-from test_worker_tasks import TG_A, TG_B, Db, db  # noqa: F401  (db is a fixture)
-
-pytestmark = pytest.mark.docker
+from integration.test_worker_tasks import TG_A, TG_B, Db, db  # noqa: F401  (db is a fixture)
 
 OLD = "3 hours"  # > stale_after (default 5080 s)
 YOUNG = "1 minute"

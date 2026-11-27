@@ -4,8 +4,8 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 RUN useradd -m app
 
-COPY constraints.txt requirements-common.txt requirements-api.txt ./
-RUN pip install --no-cache-dir -c constraints.txt -r requirements-api.txt
+COPY requirements/constraints.txt requirements/common.txt requirements/api.txt ./requirements/
+RUN pip install --no-cache-dir -c requirements/constraints.txt -r requirements/api.txt
 
 COPY --chown=app:app app ./app
 USER app

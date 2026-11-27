@@ -1,5 +1,5 @@
-# Exact versions resolved on python:3.12-slim from requirements.txt; used as pip constraints in the Dockerfiles.
-# Refresh: docker run --rm -v "${PWD}:/r:ro" python:3.12-slim sh -c "pip install -r /r/requirements.txt && pip freeze --exclude pip --exclude setuptools --exclude wheel"
+# Exact versions resolved on python:3.12-slim from requirements/all.txt; used as pip constraints in the Dockerfiles.
+# Refresh: docker run --rm -v "${PWD}:/r:ro" python:3.12-slim sh -c "pip install -r /r/requirements/all.txt && pip freeze --exclude pip --exclude setuptools --exclude wheel"
 aiofiles==25.1.0
 aiogram==3.33.0
 aiohappyeyeballs==2.7.1

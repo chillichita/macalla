@@ -7,8 +7,8 @@ RUN useradd -m app
 # FFmpeg for audio extraction
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 
-COPY constraints.txt requirements-common.txt requirements-worker.txt ./
-RUN pip install --no-cache-dir -c constraints.txt -r requirements-worker.txt \
+COPY requirements/constraints.txt requirements/common.txt requirements/worker.txt ./requirements/
+RUN pip install --no-cache-dir -c requirements/constraints.txt -r requirements/worker.txt \
     && playwright install --with-deps chromium \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*

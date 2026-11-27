@@ -6,8 +6,6 @@ import pytest
 from api_support import FULL, SHORT, TG_A, TG_B, VIDEO_ID, vid_url
 from app.api.errors import ApiError
 
-pytestmark = pytest.mark.docker
-
 EXPECTED_HASH = hashlib.sha256(f"tiktok:{VIDEO_ID}".encode()).hexdigest()
 
 

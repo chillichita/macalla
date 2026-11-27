@@ -5,10 +5,8 @@ from alembic import command
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401  (fixtures)
+from integration.test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401  (fixtures)
 from app.db.models import Video
-
-pytestmark = pytest.mark.docker
 
 
 def removed_column(engine):

@@ -1,4 +1,4 @@
--r requirements.txt
+-r all.txt
 pytest
 pyyaml
 httpx

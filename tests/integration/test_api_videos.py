@@ -7,8 +7,6 @@ import pytest
 from api_support import FULL, SHORT, TG_A, TG_B, vid_url
 from app.api.errors import ApiError
 
-pytestmark = pytest.mark.docker
-
 
 def ids(r):
     return [i["id"] for i in r.json()["items"]]

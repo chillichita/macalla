@@ -8,10 +8,8 @@ import redis.exceptions
 from redis.lock import Lock
 
 from redis_support import FakeLockRedis
-from test_worker_pipeline import env, tool_block  # noqa: F401  (env is a fixture: real pipeline.run on fakes)
-from test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401  (db is a fixture)
-
-pytestmark = pytest.mark.docker
+from unit.test_worker_pipeline import env, tool_block  # noqa: F401  (env is a fixture: real pipeline.run on fakes)
+from integration.test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401  (db is a fixture)
 
 TRANSIENT = ["download_failed", "transcribe_failed", "llm_error"]
 PERMANENT = ["too_long", "too_large", "audio_failed", "internal_error"]

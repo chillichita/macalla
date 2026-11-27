@@ -55,7 +55,7 @@ def test_db_driver_per_service(compose):
     # API is async, worker is sync (plan 1.2)
     assert env(compose, "api")["DB_URL"].startswith("postgresql+asyncpg://")
     assert env(compose, "worker")["DB_URL"].startswith("postgresql+psycopg://")
-    assert "psycopg" in read("requirements-worker.txt")
+    assert "psycopg" in read("requirements/worker.txt")
 
 
 def test_worker_env_alone_builds_settings(compose, monkeypatch):

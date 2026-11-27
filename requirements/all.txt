@@ -1,0 +1,4 @@
+# Local dev: everything. Docker images use the per-service files.
+-r api.txt
+-r bot.txt
+-r worker.txt

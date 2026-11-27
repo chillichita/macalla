@@ -1,11 +1,11 @@
 """Step 1.5-A: bot entry point (A18)."""
 import asyncio
 import logging
-from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
+from conftest import ROOT
+
 SECRET_KEY = "api-key-must-not-leak-123"
 
 

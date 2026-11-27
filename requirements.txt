@@ -1,4 +1,0 @@
-# Local dev: everything. Docker images use the per-service files.
--r requirements-api.txt
--r requirements-bot.txt
--r requirements-worker.txt

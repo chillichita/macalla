@@ -1,0 +1,2 @@
+-r common.txt
+aiogram>=3.18

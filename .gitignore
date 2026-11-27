@@ -1,11 +1,11 @@
-.venv/
 .env
+.venv/
+.vscode/
+.claude/
+local/
+
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
 hf_home/
-links.txt
-results.json
-Requirements Document/
-.vscode/
-verify_*.log

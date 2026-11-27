@@ -11,7 +11,7 @@ from aiohttp import web
 from bot_support import (
     ALLOWED, NOW, STRANGER, FakeApi, FakeBot, FakeRedis, Sleeper, api_error, eid, fields, make_video, run_until_cancel,
 )
-from test_bot_api_client import KEY, _error_of, _run
+from unit.test_bot_api_client import KEY, _error_of, _run
 
 
 @pytest.fixture(autouse=True)

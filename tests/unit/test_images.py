@@ -24,9 +24,9 @@ def test_python_312_and_non_root(kind):
 @pytest.mark.parametrize("kind", KINDS)
 def test_each_image_installs_only_its_requirements(kind):
     text = read(f"Dockerfile.{kind}")
-    assert f"-r requirements-{kind}.txt" in text
+    assert f"-r requirements/{kind}.txt" in text
     for other in set(KINDS) - {kind}:
-        assert f"requirements-{other}.txt" not in text
+        assert f"requirements/{other}.txt" not in text
 
 
 def test_playwright_only_in_worker_image():
@@ -36,18 +36,18 @@ def test_playwright_only_in_worker_image():
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_dependencies_are_pinned_via_constraints(kind):
-    assert f"-c constraints.txt -r requirements-{kind}.txt" in read(f"Dockerfile.{kind}")
-    assert "constraints.txt" in read(f"Dockerfile.{kind}").split("pip install")[0]  # copied before use
+    assert f"-c requirements/constraints.txt -r requirements/{kind}.txt" in read(f"Dockerfile.{kind}")
+    assert "requirements/constraints.txt" in read(f"Dockerfile.{kind}").split("pip install")[0]  # copied before use
 
 
 def test_constraints_cover_every_requirement():
-    pins = {l.split("==")[0].lower().replace("_", "-") for l in lines("constraints.txt") if "==" in l}
+    pins = {l.split("==")[0].lower().replace("_", "-") for l in lines("requirements/constraints.txt") if "==" in l}
     for kind in ["common", *KINDS]:
-        for l in lines(f"requirements-{kind}.txt"):
+        for l in lines(f"requirements/{kind}.txt"):
             if l.startswith("-r"):
                 continue
             name = l.split("#")[0].split("[")[0].replace(">=", " ").replace("<", " ").split()[0]
-            assert name.lower().replace("_", "-") in pins, f"{name} not pinned in constraints.txt"
+            assert name.lower().replace("_", "-") in pins, f"{name} not pinned in requirements/constraints.txt"
 
 
 def test_worker_cmd_reads_env_and_execs():
@@ -63,18 +63,18 @@ def test_worker_cmd_runs_requeue_before_exec_rq_worker_with_scheduler():
 
 def test_requirements_split():
     for kind in ["common", *KINDS]:
-        assert (ROOT / f"requirements-{kind}.txt").exists()
+        assert (ROOT / f"requirements/{kind}.txt").exists()
     for kind in KINDS:
-        assert "-r requirements-common.txt" in read(f"requirements-{kind}.txt")
+        assert "-r common.txt" in read(f"requirements/{kind}.txt")
     for kind in ("api", "bot"):
-        text = read(f"requirements-{kind}.txt").lower()
+        text = read(f"requirements/{kind}.txt").lower()
         assert not any(h in text for h in HEAVY)
-    worker = read("requirements-worker.txt").lower()
+    worker = read("requirements/worker.txt").lower()
     assert all(h in worker for h in HEAVY)
-    full = read("requirements.txt")
-    assert all(f"-r requirements-{k}.txt" in full for k in KINDS)
+    full = read("requirements/all.txt")
+    assert all(f"-r {k}.txt" in full for k in KINDS)
 
 
 def test_dockerignore_entries():
     entries = set(lines(".dockerignore"))
-    assert {".env", "work docs/", "*.log", ".claude/"} <= entries
+    assert {".env", "local/", "*.log", ".claude/"} <= entries
