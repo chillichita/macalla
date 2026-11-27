@@ -611,6 +611,28 @@ def test_run_strips_control_and_format_chars_from_saved_texts(env):
     assert (partial[0].title, partial[0].author, partial[0].transcript) == (r.title, r.author, r.transcript)
 
 
+def test_run_drops_lone_surrogates_and_keeps_zero_width_joiner(env):
+    family = "\U0001F468\u200d\U0001F469\u200d\U0001F467"
+    env.info.update(title=f"Ti\ud800tle {family}", uploader="al\udfffice")
+    env.segments = [seg(f"речь\ud83d {family}")]
+
+    r = env.run()
+
+    assert (r.title, r.author) == (f"Title {family}", "alice")
+    assert r.transcript == f"речь {family}"
+
+
+def test_run_cleans_metadata_before_it_goes_into_the_prompt(env):
+    env.info.update(title="Ti\ud800tle", uploader="al\udfffice", description="опи\ud83dсание", tags=["bo\udc00rsch"])
+
+    env.run()
+
+    prompt = user_prompt(env.llm_calls[0])
+    # The real SDK cannot send a prompt that does not encode.
+    prompt.encode("utf-8")
+    assert all(text in prompt for text in ("Title", "alice", "описание", "borsch"))
+
+
 def test_run_missing_title_and_uploader_stay_none(env):
     env.info.update(title=None, uploader=None)
 

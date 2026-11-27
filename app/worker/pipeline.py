@@ -84,11 +84,11 @@ def clean_tags(raw: list[str], limit: int = AI_TAGS_MAX) -> list[str]:
     return [t for t in normalize_tags(raw) if len(t) <= MAX_TAG_LEN][:limit]
 
 
-# NUL breaks the database write and U+202E reorders shown text, so control and format characters are dropped.
+# NUL and lone surrogates break the database write and U+202E reorders shown text; U+200D stays because it joins emoji.
 def _clean_text(s: str | None) -> str | None:
     if not isinstance(s, str):
         return s
-    return "".join(c for c in s if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf"))
+    return "".join(c for c in s if c in "\n\t\u200d" or unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
 
 
 def _ytdlp(args: list[str], url: str) -> subprocess.CompletedProcess:
@@ -220,8 +220,11 @@ def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineRes
     if on_transcript:
         on_transcript(res)
 
-    meta = {k: info.get(k) for k in ("title", "uploader", "description", "tags", "duration")}
-    if res.no_speech and not ((info.get("description") or "").strip() or info.get("tags")):
+    # A lone surrogate would stop the SDK from encoding the request.
+    meta = {k: _clean_text(info.get(k)) for k in ("title", "uploader", "description", "tags", "duration")}
+    if isinstance(meta["tags"], list):
+        meta["tags"] = [_clean_text(t) for t in meta["tags"]]
+    if res.no_speech and not ((meta["description"] or "").strip() or meta["tags"]):
         # With nothing to summarize the video still ends as done, so that the link is not lost.
         return res
     s, tokens_in, tokens_out = summarize(transcript, meta, existing_tags)
