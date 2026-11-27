@@ -69,17 +69,20 @@ def lock_for(rd, db, vid):
 
 
 @pytest.mark.parametrize("code", TRANSIENT)
-def test_process_video_transient_error_with_retries_left_raises_and_stays_processing(db, rd, monkeypatch, code):
+def test_process_video_transient_error_with_retries_left_raises_and_returns_to_pending(db, rd, monkeypatch, code):
     from app.worker.pipeline import PipelineError
 
     vid = db.video()
     start(monkeypatch, PipelineError(code), retries_left=2)
+    before = db.row(vid)["updated_at"]
 
     with pytest.raises(PipelineError):
         go(vid)
 
     row = db.row(vid)
-    assert (row["status"], row["error_reason"]) == ("processing", None)
+    assert (row["status"], row["error_reason"]) == ("pending", None)
+    # A fresh timestamp restarts the stale timer for the waiting retry.
+    assert row["updated_at"] > before
 
 
 def test_process_video_llm_error_with_retries_left_keeps_saved_transcript(db, rd, monkeypatch):
@@ -92,7 +95,7 @@ def test_process_video_llm_error_with_retries_left_keeps_saved_transcript(db, rd
         go(vid)
 
     row = db.row(vid)
-    assert row["status"] == "processing" and row["transcript"] == "Привет мир, это транскрипт"
+    assert row["status"] == "pending" and row["transcript"] == "Привет мир, это транскрипт"
 
 
 @pytest.mark.parametrize("code", TRANSIENT)

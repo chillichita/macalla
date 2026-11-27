@@ -116,7 +116,9 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
             log.error("video %s failed: %s", video_id, type(e).__name__)
         job = get_current_job()
         if isinstance(e, PipelineError) and e.transient and job and job.retries_left:
-            # RQ retries with backoff while the row stays 'processing'.
+            # A row waiting for its retry must be 'pending', or requeue_stale counts it as a dead worker.
+            with Session.begin() as s:
+                s.execute(update(Video).where(*_processing(video_id)).values(status="pending"))
             raise
         with Session.begin() as s:
             hit = s.execute(update(Video).where(*_processing(video_id)).values(

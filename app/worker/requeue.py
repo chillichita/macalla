@@ -37,7 +37,7 @@ def requeue_stale(queue=None) -> int:
     done = 0
     for vid, status in rows:
         try:
-            # A 'pending' row never started, so it is not counted.
+            # A 'pending' row has no attempt running (not started or waiting for a retry), so it is not counted.
             if status == "processing":
                 key = f"macalla:requeue:{vid}"
                 returns = r.incr(key)
@@ -48,6 +48,8 @@ def requeue_stale(queue=None) -> int:
                         s.execute(update(Video).where(Video.id == vid, Video.status == "processing")
                                   .values(status="error", error_reason="internal_error"))
                     log.warning("video %s given up after %s requeues", vid, MAX_REQUEUES)
+                    # A manual retry must start with a fresh count.
+                    r.delete(key)
                     continue
             enqueue_video(queue, vid)
             done += 1

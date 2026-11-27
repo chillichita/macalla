@@ -22,6 +22,10 @@ class FakeCounter:
     def expire(self, name, seconds):
         self.ttl[name] = seconds
 
+    # ttl keeps the history of expire calls.
+    def delete(self, name):
+        self.data.pop(name, None)
+
 
 @pytest.fixture(autouse=True)
 def counter(monkeypatch):
@@ -165,6 +169,19 @@ def test_requeue_stale_processing_row_returned_twice_becomes_error_and_is_not_en
     row = db.row(vid)
     assert (row["status"], row["error_reason"], row["notified_at"]) == ("error", "internal_error", None)
     assert counter.ttl == {f"macalla:requeue:{vid}": 86400}
+
+
+def test_requeue_stale_giving_up_drops_counter_so_a_manual_retry_starts_over(db, counter):
+    vid = seed(db, "processing", OLD)
+    counter.data[f"macalla:requeue:{vid}"] = 2
+
+    requeue()
+
+    assert db.row(vid)["status"] == "error" and counter.data == {}
+    db.sql("update videos set status='processing', error_reason=null where id=:v", v=vid)
+    aged(db, vid, OLD)
+    n, q = requeue()
+    assert n == 1 and queued_ids(q) == [vid]
 
 
 def test_requeue_stale_pending_row_is_always_enqueued(db, counter):
