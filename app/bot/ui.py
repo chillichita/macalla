@@ -104,7 +104,7 @@ def results_text(items: list[dict], offset: int, total: int, q: str | None) -> s
     lines = [f"<b>{head}</b>"]
     for v in items:
         icon = "" if v.get("status") == "done" else "⏳ " if v.get("status") != "error" else "✕ "
-        title = esc(cut(v.get("title") or "без названия", 70, collapse=True))
+        title = esc(cut(v.get("title") or t(DEFAULT_LANG, "untitled"), 70, collapse=True))
         lines.append(f"\n<b>#{v['id']}</b> {icon}{title}")
         if v.get("ai_summary"):
             lines.append(f"<i>{esc(cut(v['ai_summary'], 90, collapse=True))}</i>")

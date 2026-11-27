@@ -178,7 +178,7 @@ async def on_delete(message: Message, command: CommandObject, api: ApiClient) ->
         return
     tg = message.from_user.id
     # The confirmation keeps no state: the second step is a new command.
-    if rest.casefold() == "да":
+    if rest.casefold() == t(DEFAULT_LANG, "cmd_delete_confirm_word"):
         await _reply(message, vid, api.delete_video(tg, vid), lambda _: t(DEFAULT_LANG, "cmd_deleted", id=vid))
         return
 
@@ -186,7 +186,7 @@ async def on_delete(message: Message, command: CommandObject, api: ApiClient) ->
         label = v.get("title") or v.get("ai_summary")
         what = Raw(f": «{esc(label[:60] + '…' * (len(label) > 60))}»") if label else Raw("")
         n = len(v.get("ai_tags") or []) + len(v.get("user_tags") or [])
-        return t(DEFAULT_LANG, "cmd_delete_confirm", id=vid, what=what, tags=n, note=Raw(", есть заметка" if v.get("user_note") else ""))
+        return t(DEFAULT_LANG, "cmd_delete_confirm", id=vid, what=what, tags=n, note=Raw(t(DEFAULT_LANG, "cmd_delete_note_mark") if v.get("user_note") else ""))
 
     await _reply(message, vid, api.get_video(tg, vid), confirm)
 

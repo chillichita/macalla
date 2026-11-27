@@ -12,6 +12,7 @@ from app.bot import callbacks, commands, events
 from app.bot.access import AccessMiddleware
 from app.bot.api_client import ApiClient
 from app.bot.handlers import router
+from app.bot.messages import DEFAULT_LANG, t
 from app.bot.store import Store
 from app.config import settings
 
@@ -40,9 +41,8 @@ async def main() -> None:
     store = Store(r)
     dp["api"], dp["store"] = api, store
     try:
-        await bot.set_my_commands([BotCommand(command="start", description="Главная"),
-                                   BotCommand(command="search", description="Найти ролик"),
-                                   BotCommand(command="archive", description="Открыть архив")])
+        await bot.set_my_commands([BotCommand(command=c, description=t(DEFAULT_LANG, f"menu_{c}"))
+                                   for c in ("start", "search", "archive")])
     except Exception as e:
         log.warning("set_my_commands failed: %s", type(e).__name__)
     tasks = [asyncio.create_task(events.consume(bot, api, r, store=store)), asyncio.create_task(events.sweep_loop(bot, api, store=store))]

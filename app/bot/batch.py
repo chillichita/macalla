@@ -60,7 +60,7 @@ def _summary(r: dict, finals: dict[int, dict], pending: set[int], n_links: int) 
     lines.append("")
     for v in sorted(finals.values(), key=lambda x: x["id"]):
         if v.get("status") == "done":
-            lines.append(t(DEFAULT_LANG, "batch_line_ok", id=v["id"], title=(v.get("title") or "без названия")[:80]))
+            lines.append(t(DEFAULT_LANG, "batch_line_ok", id=v["id"], title=(v.get("title") or t(DEFAULT_LANG, "untitled"))[:80]))
         else:
             lines.append(t(DEFAULT_LANG, "batch_line_err", id=v["id"], reason=_reason(v)))
     if r["dups"]:
