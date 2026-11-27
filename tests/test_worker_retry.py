@@ -231,14 +231,27 @@ def test_video_lock_name_contains_user_id_and_url_hash(rd):
     assert video_lock(rd, 7, "abc123").name == "macalla:lock:7:abc123"
 
 
-def test_video_lock_timeout_equals_job_timeout_and_is_non_blocking(rd):
-    from app.config import settings
+def test_video_lock_has_short_ttl_and_is_non_blocking(rd):
     from app.worker.infra import video_lock
 
     lock = video_lock(rd, 7, "abc123")
 
-    assert lock.timeout == settings.job_timeout
+    assert lock.timeout == 60  # a killed process frees the video within a minute
     assert lock.blocking is False
+
+
+def test_video_lock_can_be_renewed_from_another_thread(rd):
+    from app.worker.infra import video_lock
+
+    lock = video_lock(rd, 7, "h")
+    lock.acquire()
+    got = []
+
+    t = threading.Thread(target=lambda: got.append(lock.reacquire()))
+    t.start()
+    t.join(5)
+
+    assert got == [True]
 
 
 def test_video_lock_second_acquire_of_same_key_fails(rd):

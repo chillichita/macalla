@@ -10,6 +10,31 @@ OLD = "3 hours"  # > stale_after (default 5080 s)
 YOUNG = "1 minute"
 
 
+class FakeCounter:
+    """INCR and EXPIRE of the requeue counter; `on_incr` runs between the pick and the error update."""
+
+    def __init__(self):
+        self.data, self.ttl, self.on_incr = {}, {}, None
+
+    def incr(self, name):
+        if self.on_incr:
+            self.on_incr()
+        self.data[name] = self.data.get(name, 0) + 1
+        return self.data[name]
+
+    def expire(self, name, seconds):
+        self.ttl[name] = seconds
+
+
+@pytest.fixture(autouse=True)
+def counter(monkeypatch):
+    from app.worker import requeue as module
+
+    r = FakeCounter()
+    monkeypatch.setattr(module, "get_redis", lambda: r)
+    return r
+
+
 def aged(db, vid, interval):
     db.sql("update videos set updated_at = now() - cast(:i as interval) where id=:v", i=interval, v=vid)
 
@@ -146,3 +171,42 @@ def test_requeue_stale_handles_rows_of_all_users_and_passes_only_video_id(db):
 
     assert n == 2 and queued_ids(q) == sorted([a, b])
     assert all(len(args) == 1 for _, args, _ in q.jobs)
+
+
+# ---------------------------------------------------------------- audit B2: a video that keeps killing the worker
+
+
+def test_requeue_stale_processing_row_returned_twice_becomes_error_and_is_not_enqueued(db, counter):
+    vid = seed(db, "processing", OLD)
+    for _ in range(2):
+        n, q = requeue()
+        assert n == 1 and queued_ids(q) == [vid]
+        aged(db, vid, OLD)
+
+    n, q = requeue()
+
+    assert n == 0 and q.jobs == []
+    row = db.row(vid)
+    assert (row["status"], row["error_reason"], row["notified_at"]) == ("error", "internal_error", None)
+    assert counter.ttl == {f"macalla:requeue:{vid}": 86400}
+
+
+def test_requeue_stale_pending_row_is_always_enqueued(db, counter):
+    vid = seed(db, "pending", OLD)
+    for _ in range(4):
+        n, q = requeue()
+        assert n == 1 and queued_ids(q) == [vid]
+        aged(db, vid, OLD)
+
+    assert db.row(vid)["status"] == "pending" and counter.data == {}
+
+
+def test_requeue_stale_does_not_overwrite_row_finished_meanwhile(db, counter):
+    vid = seed(db, "processing", OLD)
+    counter.data[f"macalla:requeue:{vid}"] = 2
+    counter.on_incr = lambda: db.sql("update videos set status='done' where id=:v", v=vid)
+
+    n, q = requeue()
+
+    assert n == 0 and q.jobs == []
+    assert (db.row(vid)["status"], db.row(vid)["error_reason"]) == ("done", None)

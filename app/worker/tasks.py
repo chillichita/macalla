@@ -1,7 +1,8 @@
 """RQ worker tasks — video processing (step 1.4-A)."""
 import logging
+import threading
 
-from redis.exceptions import LockError
+from redis.exceptions import LockError, RedisError
 from rq import get_current_job
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -14,6 +15,7 @@ from app.worker.pipeline import NO_SPEECH, PipelineError, PipelineResult, run
 
 log = logging.getLogger(__name__)
 EXISTING_TAGS_MAX = 50
+LOCK_RENEW_SEC = 20  # well under the 60 s TTL of video_lock
 
 
 def attach_ai_tags(session, video_id: int, user_id: int, names: list[str]) -> None:
@@ -34,8 +36,16 @@ def _processing(video_id: int):
     return (Video.id == video_id, Video.status == "processing")
 
 
+def _keep_lock(lock, stop: threading.Event) -> None:
+    while not stop.wait(LOCK_RENEW_SEC):
+        try:
+            lock.reacquire()
+        except RedisError as e:  # one failed renewal must not end the heartbeat
+            log.warning("video lock not renewed: %s", type(e).__name__)
+
+
 def process_video(video_id: int) -> None:
-    """Under a per-video Redis lock: a duplicate job exits at once while the first one works."""
+    """Under a per-video Redis lock: while another job holds it, this one is retried later, or exits if no retry is left."""
     with get_sync_sessionmaker().begin() as s:
         key = s.execute(select(Video.user_id, Video.url_hash, User.telegram_id)
                         .join(User, User.id == Video.user_id).where(Video.id == video_id)).first()
@@ -45,7 +55,13 @@ def process_video(video_id: int) -> None:
     r = get_redis()
     lock = video_lock(r, user_id, url_hash)
     if not lock.acquire():
+        job = get_current_job()
+        if job and job.retries_left:  # the holder may be a killed process: succeeding here would end the retry chain
+            raise LockError("video lock is busy")
         return
+    stop = threading.Event()
+    heartbeat = threading.Thread(target=_keep_lock, args=(lock, stop), daemon=True)
+    heartbeat.start()
     try:
         final = _process(video_id, r)
         if final:  # after commit; a lost event must not change the job result
@@ -54,6 +70,8 @@ def process_video(video_id: int) -> None:
             except Exception as e:
                 log.warning("event for video %s not published: %s", video_id, type(e).__name__)
     finally:
+        stop.set()
+        heartbeat.join()  # no renewal may run after the release
         try:
             lock.release()
         except LockError:  # TTL ran out meanwhile

@@ -457,7 +457,6 @@ BAD_LLM = {
     "input_not_dict": [SimpleNamespace(type="tool_use", name="save_summary", input="not json")],
     "summary_blank": [tool_block("   ")],
     "summary_empty": [tool_block("")],
-    "summary_too_long": [tool_block("x" * 2001)],
 }
 
 
@@ -476,6 +475,13 @@ def test_run_summary_of_exactly_2000_chars_is_accepted(env):
     env.llm_content = [tool_block("x" * 2000)]
 
     assert len(env.run().summary) == 2000
+
+
+@pytest.mark.parametrize("length", [2001, 5000])
+def test_run_longer_summary_is_cut_to_2000_chars(env, length):
+    env.llm_content = [tool_block("  " + "x" * length)]
+
+    assert env.run().summary == "x" * 2000
 
 
 # ---------------------------------------------------------------- P7
@@ -590,3 +596,63 @@ def test_on_transcript_stays_called_when_llm_fails_afterwards(env):
 
     assert ei.value.code == "llm_error"
     assert len(seen) == 1 and seen[0].transcript
+
+
+# ---------------------------------------------------------------- audit B4: RQ job timeout
+
+
+@pytest.mark.parametrize("calls_before", [0, 1, 2], ids=["info", "download", "ffmpeg"])
+def test_run_job_timeout_in_subprocess_is_not_turned_into_pipeline_error(env, monkeypatch, calls_before):
+    from rq.timeouts import JobTimeoutException
+
+    def run(cmd, *a, **kw):
+        if len(env.calls) == calls_before:
+            raise JobTimeoutException("job timeout")
+        return env.subprocess_run(cmd, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+    with pytest.raises(JobTimeoutException):
+        env.run()
+
+    assert leftovers(env) == []
+
+
+@pytest.mark.parametrize("calls_before,code", [(0, "download_failed"), (2, "audio_failed")])
+def test_run_missing_binary_keeps_step_code(env, monkeypatch, calls_before, code):
+    def run(cmd, *a, **kw):
+        if len(env.calls) == calls_before:
+            raise FileNotFoundError(cmd[0])
+        return env.subprocess_run(cmd, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+    with pytest.raises(env.p.PipelineError) as ei:
+        env.run()
+
+    assert ei.value.code == code
+
+
+# ---------------------------------------------------------------- audit B5: control and format characters
+
+
+def test_run_strips_control_and_format_chars_from_saved_texts(env):
+    env.info.update(title="Ti\x00tle‮", uploader="al​ice\x07")
+    env.segments = [seg("первая строка\nвторая\x00‮\tконец")]
+    env.llm_content = [tool_block("Резю\x00ме‮\nдальше")]
+    partial = []
+
+    r = env.run(on_transcript=partial.append)
+
+    assert (r.title, r.author) == ("Title", "alice")
+    assert r.summary == "Резюме\nдальше"
+    assert r.transcript == "первая строка\nвторая\tконец"
+    assert (partial[0].title, partial[0].author, partial[0].transcript) == (r.title, r.author, r.transcript)
+
+
+def test_run_missing_title_and_uploader_stay_none(env):
+    env.info.update(title=None, uploader=None)
+
+    r = env.run()
+
+    assert (r.title, r.author) == (None, None)

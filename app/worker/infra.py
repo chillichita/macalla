@@ -17,7 +17,8 @@ def get_redis() -> Redis:
 
 def video_lock(r, user_id: int, url_hash: str) -> Lock:
     # user_id in the key: the row is unique per (user_id, url_hash); another user's job for the same link must not be skipped
-    return Lock(r, f"macalla:lock:{user_id}:{url_hash}", timeout=settings.job_timeout, blocking=False)
+    # short TTL so a killed process frees the video soon; thread_local=False: the heartbeat thread renews it
+    return Lock(r, f"macalla:lock:{user_id}:{url_hash}", timeout=60, blocking=False, thread_local=False)
 
 
 def pace_download(r=None, sleep=time.sleep, uniform=random.uniform) -> None:

@@ -110,7 +110,7 @@ def test_process_video_transient_error_with_retries_left_publishes_nothing(db, r
 def test_process_video_lock_held_publishes_nothing(db, rd, monkeypatch):
     vid = db.video()
     assert lock_for(rd, db, vid).acquire() is True
-    start(monkeypatch, result(), retries_left=2)
+    start(monkeypatch, result(), retries_left=0)
 
     go(vid)
 

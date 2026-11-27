@@ -1,5 +1,6 @@
 """Step 1.4-B process_video (retry branch, lock, pacing) and enqueue policy in the API, against a real Postgres.
 pipeline.run, get_redis and get_current_job are replaced on app.worker.tasks; Redis is an in-memory fake."""
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -7,6 +8,7 @@ import redis.exceptions
 from redis.lock import Lock
 
 from redis_support import FakeLockRedis
+from test_worker_pipeline import env, tool_block  # noqa: F401  (env is a fixture: real pipeline.run on fakes)
 from test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401  (db is a fixture)
 
 pytestmark = pytest.mark.docker
@@ -147,11 +149,25 @@ def test_process_video_permanent_error_fails_at_once_even_with_retries_left(db, 
 # ---------------------------------------------------------------- W4
 
 
-def test_process_video_lock_held_exits_without_run_and_row_unchanged(db, rd, monkeypatch):
+def test_process_video_lock_held_with_retries_left_raises_so_rq_tries_again(db, rd, monkeypatch):
+    vid = db.video()
+    assert lock_for(rd, db, vid).acquire() is True
+    fake = start(monkeypatch, result(), retries_left=2)
+    before = db.row(vid)
+
+    with pytest.raises(redis.exceptions.LockError):
+        go(vid)
+
+    assert fake.calls == []
+    assert db.row(vid) == before and before["status"] == "pending"
+
+
+@pytest.mark.parametrize("retries_left", [0, None])
+def test_process_video_lock_held_without_retries_exits_without_run_and_row_unchanged(db, rd, monkeypatch, retries_left):
     vid = db.video()
     held = lock_for(rd, db, vid)
     assert held.acquire() is True
-    fake = start(monkeypatch, result(), retries_left=2)
+    fake = start(monkeypatch, result(), retries_left=retries_left)
     before = db.row(vid)
 
     assert go(vid) is None
@@ -213,6 +229,53 @@ def test_process_video_takes_lock_before_run(db, rd, monkeypatch):
 
     uid, h = owner_hash(db, vid)
     assert f"macalla:lock:{uid}:{h}" in seen[0]
+
+
+@pytest.mark.parametrize("outcome", ["done", "raises"])
+def test_process_video_renews_lock_while_working_and_stops_after(db, rd, monkeypatch, outcome):
+    from app.worker import tasks
+    from app.worker.pipeline import PipelineError
+
+    monkeypatch.setattr(tasks, "LOCK_RENEW_SEC", 0.01, raising=False)
+    threads, renewed, waited, real = [], threading.Event(), [], Lock.reacquire
+
+    def spy(lock):
+        threads.append(threading.current_thread())
+        if len(threads) == 1:
+            raise redis.exceptions.ConnectionError("blip")  # one failed renewal must not end the heartbeat
+        real(lock)  # raises if this thread cannot see the token
+        renewed.set()
+
+    def run(url, existing_tags, on_transcript=None, pace=None):
+        waited.append(renewed.wait(2))
+        if outcome == "raises":
+            raise PipelineError("download_failed")
+        return result()
+
+    monkeypatch.setattr(Lock, "reacquire", spy)
+    vid = db.video()
+    start(monkeypatch, None, retries_left=2)
+    monkeypatch.setattr(tasks, "run", run)
+
+    if outcome == "raises":
+        with pytest.raises(PipelineError):
+            go(vid)
+    else:
+        go(vid)
+
+    assert waited == [True], "lock was not renewed during the job"
+    assert threads[-1] is not threading.current_thread() and not threads[-1].is_alive()
+
+
+def test_process_video_summary_of_5000_chars_is_done_and_cut_to_2000(db, rd, env, monkeypatch):  # noqa: F811
+    env.llm_content = [tool_block("x" * 5000)]
+    vid = db.video()
+
+    go(vid)  # real pipeline.run: subprocess, whisper and anthropic are faked by env
+
+    row = db.row(vid)
+    assert (row["status"], row["error_reason"]) == ("done", None)
+    assert row["ai_summary"] == "x" * 2000
 
 
 # ---------------------------------------------------------------- W5
