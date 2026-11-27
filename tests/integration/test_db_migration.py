@@ -1,71 +1,20 @@
 import asyncio
-import uuid
 
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from conftest import ROOT
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import make_url
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.db.models import Base, User, Video
 
 SEARCH = "(coalesce(transcript,'') || ' ' || coalesce(ai_summary,'') || ' ' || coalesce(user_note,''))"
 
 
-def fast(u):
-    # Docker Desktop on Windows stalls every new connection until connect_timeout, then retries at once: cap it at libpq's minimum.
-    return u.update_query_dict({"connect_timeout": "2"})
-
-
 def hsh(c="a"):
     return c * 64
-
-
-@pytest.fixture(scope="module")
-def dburl():
-    base = make_url(settings.db_url).set(drivername="postgresql+psycopg")
-    admin = create_engine(fast(base.set(database="postgres")), isolation_level="AUTOCOMMIT")
-    name = f"macalla_test_{uuid.uuid4().hex[:8]}"
-    try:
-        with admin.connect() as c:
-            c.execute(text(f'CREATE DATABASE "{name}"'))
-    except Exception as e:
-        pytest.skip(f"Postgres not reachable: {type(e).__name__}")
-    yield base.set(database=name)
-    with admin.connect() as c:
-        c.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
-    admin.dispose()
-
-
-@pytest.fixture(scope="module")
-def cfg(dburl):
-    c = Config(str(ROOT / "alembic.ini"))
-    c.set_main_option("script_location", str(ROOT / "migrations"))
-    c.set_main_option("sqlalchemy.url", fast(dburl).render_as_string(hide_password=False).replace("%", "%%"))
-    return c
-
-
-@pytest.fixture(scope="module")
-def engine(dburl, cfg):
-    command.upgrade(cfg, "head")
-    e = create_engine(fast(dburl))
-    yield e
-    e.dispose()
-
-
-@pytest.fixture
-def s(engine):
-    with Session(engine) as session:
-        yield session
-        session.rollback()
-        session.execute(text("TRUNCATE users CASCADE"))
-        session.commit()
 
 
 def user(s, tg=1):
@@ -209,7 +158,7 @@ def test_search_index_definition(s):
 def test_sync_and_async_sessions_work(dburl, engine, monkeypatch):
     import app.db.session as sess
 
-    # PGCONNECT_TIMEOUT reaches only libpq connections; see fast().
+    # PGCONNECT_TIMEOUT reaches only libpq connections; see fast() in conftest.py.
     monkeypatch.setenv("PGCONNECT_TIMEOUT", "2")
     u = dburl.render_as_string(hide_password=False)
     # The sync factory must adapt an API-style URL.

@@ -2,7 +2,8 @@ import pytest
 from redis.lock import Lock
 from redis_support import FakeStreamRedis
 
-from integration.test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401
+from integration.conftest import TG_A, TG_B
+from integration.test_worker_tasks import result
 from integration.test_worker_tasks_b import go, lock_for, start
 
 

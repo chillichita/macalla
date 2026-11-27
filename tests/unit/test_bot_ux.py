@@ -516,7 +516,7 @@ def test_timeout_task_edits_the_prompt_and_ends_the_mode(monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "bot_note_timeout", 0)
-    api, bot, state = Api(video()), Bot(), fsm()
+    bot, state = Bot(), fsm()
 
     async def go():
         await callbacks.start_mode(bot, state, "note", 4, CHAT, 77)
@@ -641,7 +641,7 @@ def test_search_with_query_header_and_empty_results():
 
 def test_find_screen_waits_for_a_word_and_the_word_opens_results():
     api, bot, state = archive(3), Bot(), fsm()
-    q = press(api, bot, state, "fd")
+    press(api, bot, state, "fd")
     for t in list(__import__("app.bot.callbacks", fromlist=["_tasks"])._tasks):
         t.cancel()
     assert "Найти" in bot.edits[-1]["text"] and run(state.get_data())["mode"]["kind"] == "search"

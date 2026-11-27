@@ -1,11 +1,4 @@
-from sqlalchemy import (
-    BigInteger,
-    Boolean,
-    CheckConstraint,
-    DateTime,
-    ForeignKey,
-    UniqueConstraint,
-)
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, UniqueConstraint
 
 from app.db.models import Base
 

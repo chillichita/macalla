@@ -1,7 +1,7 @@
 import pytest
 from api_support import FakeQueue
 
-from integration.test_worker_tasks import TG_A, TG_B, Db, db  # noqa: F401
+from integration.conftest import TG_A, TG_B
 
 # This must exceed stale_after().
 OLD = "3 hours"

@@ -1,4 +1,3 @@
-import pytest
 from redis_support import FakeStreamRedis
 
 KEYS = {"schema_version", "event", "video_id", "user_id", "telegram_id", "status", "error_reason"}

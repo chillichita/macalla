@@ -196,7 +196,7 @@ def test_list_reply_has_ids_and_shown_counter():
 
 
 def test_list_empty_archive_has_own_text_distinct_from_empty_search():
-    m1, m2 = make_message(), make_message()
+    m1 = make_message()
 
     from app.bot.messages import t
 
