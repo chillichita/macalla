@@ -4,6 +4,7 @@ import threading
 
 from redis.exceptions import LockError, RedisError
 from rq import get_current_job
+from rq.timeouts import JobTimeoutException
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -102,8 +103,10 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
     try:
         res = run(url, existing, on_transcript=save_partial, pace=lambda: pace_download(r))
     except Exception as e:
-        code = e.code if isinstance(e, PipelineError) else "internal_error"
-        if code == "internal_error":
+        if isinstance(e, PipelineError):
+            code = e.code
+        else:
+            code = "timeout" if isinstance(e, JobTimeoutException) else "internal_error"
             log.error("video %s failed: %s", video_id, type(e).__name__)  # type only: text may hold paths and URLs
         job = get_current_job()
         if isinstance(e, PipelineError) and e.transient and job and job.retries_left:

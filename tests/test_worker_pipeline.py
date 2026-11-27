@@ -69,6 +69,7 @@ class Env:
         self.whisper_raises = None
         self.llm_content = [tool_block()]
         self.llm_raises = None
+        self.llm_stop = "tool_use"
         self.calls, self.events = [], []
         self.whisper_init, self.whisper_calls, self.llm_init, self.llm_calls = [], [], [], []
 
@@ -131,7 +132,7 @@ class Env:
                 if env.llm_raises:
                     raise env.llm_raises
                 usage = SimpleNamespace(input_tokens=1200, output_tokens=150)
-                return SimpleNamespace(content=env.llm_content, stop_reason="tool_use", usage=usage)
+                return SimpleNamespace(content=env.llm_content, stop_reason=env.llm_stop, usage=usage)
 
         return FakeAnthropic
 
@@ -451,7 +452,7 @@ BAD_LLM = {
     "no_tool_block": [SimpleNamespace(type="text", text="just words")],
     "empty_content": [],
     "summary_not_str": [SimpleNamespace(type="tool_use", name="save_summary", input={"summary": 5, "tags": []})],
-    "tags_not_list": [SimpleNamespace(type="tool_use", name="save_summary", input={"summary": "ok", "tags": "a,b"})],
+    "tags_not_list": [SimpleNamespace(type="tool_use", name="save_summary", input={"summary": "ok", "tags": 5})],
     "tags_items_not_str": [SimpleNamespace(type="tool_use", name="save_summary", input={"summary": "ok", "tags": [1, 2]})],
     "summary_missing": [SimpleNamespace(type="tool_use", name="save_summary", input={"tags": []})],
     "input_not_dict": [SimpleNamespace(type="tool_use", name="save_summary", input="not json")],
@@ -467,7 +468,7 @@ def test_run_invalid_llm_answer_raises_llm_error(env, case):
     with pytest.raises(env.p.PipelineError) as ei:
         env.run()
 
-    assert ei.value.code == "llm_error"
+    assert ei.value.code == "llm_error" and ei.value.transient  # the next answer may well be valid
     assert leftovers(env) == []
 
 
@@ -564,7 +565,7 @@ def test_run_without_anthropic_key_raises_llm_error_without_calling_sdk(env, mon
     with pytest.raises(env.p.PipelineError) as ei:
         env.run()
 
-    assert ei.value.code == "llm_error"
+    assert ei.value.code == "llm_error" and not ei.value.transient  # a retry cannot bring the key
     assert env.llm_calls == []
     assert leftovers(env) == []
 
@@ -656,3 +657,40 @@ def test_run_missing_title_and_uploader_stay_none(env):
     r = env.run()
 
     assert (r.title, r.author) == (None, None)
+
+
+# ---------------------------------------------------------------- audit H9: failures a retry would only repeat
+
+
+@pytest.mark.parametrize("raw", ["Python, AI", '["Python", "AI"]', "'Python',\n'AI',"])
+def test_run_tags_sent_as_a_string_are_split(env, raw):
+    env.llm_content = [SimpleNamespace(type="tool_use", name="save_summary", input={"summary": "ok", "tags": raw})]
+
+    assert env.run().tags == ["python", "ai"]
+
+
+def test_run_answer_cut_off_by_max_tokens_is_not_retried(env):
+    env.llm_stop = "max_tokens"
+    env.llm_content = [SimpleNamespace(type="tool_use", name="save_summary", input={})]
+
+    with pytest.raises(env.p.PipelineError) as ei:
+        env.run()
+
+    assert ei.value.code == "llm_error" and not ei.value.transient
+
+
+# ---------------------------------------------------------------- audit H10: RQ job timeout during the LLM call
+
+
+@pytest.mark.parametrize("wrapped", [False, True], ids=["raw", "wrapped_by_sdk"])
+def test_run_job_timeout_during_llm_call_is_not_turned_into_llm_error(env, wrapped):
+    from rq.timeouts import JobTimeoutException
+
+    timeout = JobTimeoutException("job timeout")
+    env.llm_raises = timeout
+    if wrapped:  # the real SDK re-raises any error of the request as APIConnectionError
+        env.llm_raises = env.anthropic.APIError("connection error")
+        env.llm_raises.__cause__ = timeout
+
+    with pytest.raises(JobTimeoutException):
+        env.run()

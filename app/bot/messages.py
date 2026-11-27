@@ -137,6 +137,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "card_err_llm_error": "не удалось составить резюме",
         "card_err_queue_unavailable": "сервис обработки временно недоступен",
         "card_err_internal_error": "внутренняя ошибка",
+        "card_err_timeout": "обработка заняла слишком много времени",
         "card_err_too_long": "ролик слишком длинный",
         "card_err_too_large": "файл ролика слишком большой",
         "card_err_audio_failed": "не удалось извлечь звук",
@@ -162,7 +163,7 @@ def t(lang: str | None, key: str, **kw) -> str:
 
 CARD_MAX = 4096  # Telegram message limit in UTF-16 units, counted on the escaped text
 _ERR_CODES = ("download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "transcribe_timeout",
-              "llm_error", "queue_unavailable", "internal_error")  # every code the worker and API write to error_reason
+              "llm_error", "queue_unavailable", "internal_error", "timeout")  # every code the worker and API write to error_reason
 
 
 def tg_len(text: str) -> int:

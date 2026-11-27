@@ -146,6 +146,18 @@ def test_process_video_permanent_error_fails_at_once_even_with_retries_left(db, 
     assert (row["status"], row["error_reason"]) == ("error", code)
 
 
+def test_process_video_job_timeout_is_final_with_its_own_code(db, rd, monkeypatch):
+    from rq.timeouts import JobTimeoutException
+
+    vid = db.video()
+    start(monkeypatch, JobTimeoutException("job timeout"), retries_left=2)
+
+    assert go(vid) is None
+
+    row = db.row(vid)
+    assert (row["status"], row["error_reason"]) == ("error", "timeout")
+
+
 # ---------------------------------------------------------------- W4
 
 

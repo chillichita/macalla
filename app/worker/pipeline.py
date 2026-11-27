@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Annotated, Callable
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from rq.timeouts import JobTimeoutException
 
 from app.config import settings
 from app.shared.tags import MAX_TAG_LEN, normalize_tags
@@ -41,10 +42,10 @@ TOOL = {
 
 
 class PipelineError(Exception):
-    def __init__(self, code: str):
+    def __init__(self, code: str, retry: bool = True):
         super().__init__(code)
         self.code = code
-        self.transient = code in TRANSIENT
+        self.transient = retry and code in TRANSIENT  # retry=False: this failure would only repeat
 
 
 class Summary(BaseModel):
@@ -56,6 +57,11 @@ class Summary(BaseModel):
     @classmethod
     def _cut(cls, v):  # a long answer is not worth another download and transcription
         return v.strip()[:SUMMARY_MAX] if isinstance(v, str) else v
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def _split(cls, v):  # "a, b" or '["a", "b"]' instead of a list: salvaged for the same reason
+        return [t.strip(" \n\"'[]") for t in v.split(",")] if isinstance(v, str) else v
 
 
 @dataclass
@@ -163,12 +169,13 @@ def summarize(transcript: str, meta: dict, existing_tags: list[str]) -> tuple[Su
     """Returns the summary and the input/output tokens of the call.
     shortcut: tokens of a failed call (invalid answer, then retried) are not counted; add a usage_log table (F23) for exact spend."""
     if not settings.anthropic_api_key:
-        raise PipelineError("llm_error")
+        raise PipelineError("llm_error", retry=False)
     prompt = (
         f"<metadata>\n{_data(json.dumps(meta, ensure_ascii=False))}\n</metadata>\n"
         f"<existing_tags>\n{_data(', '.join(existing_tags))}\n</existing_tags>\n"
         f"<transcript>\n{_data(transcript[: settings.llm_max_input_chars])}\n</transcript>"
     )
+    resp = None
     try:
         from anthropic import Anthropic
 
@@ -181,8 +188,13 @@ def summarize(transcript: str, meta: dict, existing_tags: list[str]) -> tuple[Su
         usage = getattr(resp, "usage", None)
         return (Summary.model_validate(block.input), getattr(usage, "input_tokens", None),
                 getattr(usage, "output_tokens", None))
-    except Exception:  # SDK error, no tool block, invalid schema
-        raise PipelineError("llm_error") from None
+    except Exception as e:  # SDK error, no tool block, invalid schema
+        # the SDK re-raises whatever interrupts a request as APIConnectionError, RQ's job timeout too
+        for err in (e, e.__cause__):
+            if isinstance(err, JobTimeoutException):
+                raise err
+        # an answer cut off by max_tokens would be cut off again
+        raise PipelineError("llm_error", retry=getattr(resp, "stop_reason", None) != "max_tokens") from None
 
 
 def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineResult], None] | None = None,

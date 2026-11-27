@@ -88,7 +88,7 @@ def test_card_error_hostile_reason_value_does_not_leak():
 
 @pytest.mark.parametrize(
     "code", ["download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "transcribe_timeout", "llm_error",
-             "queue_unavailable", "internal_error"],
+             "queue_unavailable", "internal_error", "timeout"],
 )
 def test_card_every_worker_error_code_has_its_own_text(code):
     assert "неизвестная ошибка" not in card(make_video(status="error", error_reason=code))
