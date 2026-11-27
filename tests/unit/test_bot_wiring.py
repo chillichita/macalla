@@ -1,5 +1,3 @@
-"""Real aiogram Dispatcher with the bot's routers, middleware and FSM (MemoryStorage); only the Telegram HTTP call is faked.
-Checks what unit tests with direct handler calls cannot: filters, router order, SkipHandler, CallbackData parsing."""
 import asyncio
 import datetime
 from types import SimpleNamespace
@@ -12,6 +10,7 @@ from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage
 from aiogram.types import CallbackQuery, Chat, Message, MessageEntity, Update, User
 
 from bot_support import ALLOWED, STRANGER, make_video
+from conftest import FakeStore
 
 NOW = datetime.datetime(2025, 1, 1)
 
@@ -47,9 +46,10 @@ def setup():
     dp = Dispatcher(storage=MemoryStorage())
     dp.update.outer_middleware(AccessMiddleware())
     for r in (callbacks.router, commands.router, handlers.router):
-        r._parent_router = None  # the routers are module singletons: detach from the previous test's dispatcher
+        # The routers are module singletons, so detach them from the previous test's dispatcher.
+        r._parent_router = None
         dp.include_router(r)
-    dp["api"], dp["store"] = api, None
+    dp["api"], dp["store"] = api, FakeStore()
     return dp, bot, api, calls
 
 
@@ -72,7 +72,7 @@ def feed(dp, bot, *updates):
         await asyncio.sleep(0)
         from app.bot import callbacks
 
-        for t in list(callbacks._tasks):  # timeout tasks of the modes
+        for t in list(callbacks._tasks):
             t.cancel()
 
     asyncio.run(go())
@@ -143,5 +143,5 @@ def test_command_in_a_mode_cancels_it_and_still_runs():
     feed(dp, bot, button("m:nt:4:0"), msg("/start", mid=3, command=True), msg("текст", mid=4))
 
     assert any("Macalla" in (t or "") for t in sent_texts(calls))
-    assert api.patch_note.await_count == 0  # the mode is over: the next text is not a note
+    assert api.patch_note.await_count == 0
     assert any(isinstance(c, EditMessageText) and c.text == "Заметка не сохранена: отменено." for c in calls)

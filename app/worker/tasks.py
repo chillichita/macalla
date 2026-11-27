@@ -1,4 +1,3 @@
-"""RQ worker tasks — video processing (step 1.4-A)."""
 import logging
 import threading
 
@@ -16,11 +15,12 @@ from app.worker.pipeline import NO_SPEECH, PipelineError, PipelineResult, run
 
 log = logging.getLogger(__name__)
 EXISTING_TAGS_MAX = 50
-LOCK_RENEW_SEC = 20  # well under the 60 s TTL of video_lock
+# This must stay well under the 60 s TTL of video_lock.
+LOCK_RENEW_SEC = 20
 
 
 def attach_ai_tags(session, video_id: int, user_id: int, names: list[str]) -> None:
-    """Adds AI links without touching existing ones (user, or removed by the user); at most 10 active tags per video."""
+    """Add AI tag links without touching existing ones, up to the limit of active tags per video."""
     room = MAX_TAGS_PER_VIDEO - session.scalar(
         select(func.count()).select_from(VideoTag).where(VideoTag.video_id == video_id, VideoTag.removed.is_(False)))
     for name in names:
@@ -41,23 +41,25 @@ def _keep_lock(lock, stop: threading.Event) -> None:
     while not stop.wait(LOCK_RENEW_SEC):
         try:
             lock.reacquire()
-        except RedisError as e:  # one failed renewal must not end the heartbeat
+        # One failed renewal must not end the heartbeat.
+        except RedisError as e:
             log.warning("video lock not renewed: %s", type(e).__name__)
 
 
 def process_video(video_id: int) -> None:
-    """Under a per-video Redis lock: while another job holds it, this one is retried later, or exits if no retry is left."""
+    """Process the video under its lock; if the lock is busy, raise for an RQ retry or return when none is left."""
     with get_sync_sessionmaker().begin() as s:
         key = s.execute(select(Video.user_id, Video.url_hash, User.telegram_id)
                         .join(User, User.id == Video.user_id).where(Video.id == video_id)).first()
-    if not key:  # deleted
+    if not key:
         return
     user_id, url_hash, telegram_id = key
     r = get_redis()
     lock = video_lock(r, user_id, url_hash)
     if not lock.acquire():
         job = get_current_job()
-        if job and job.retries_left:  # the holder may be a killed process: succeeding here would end the retry chain
+        # The holder may be a killed process, and succeeding here would end the retry chain.
+        if job and job.retries_left:
             raise LockError("video lock is busy")
         return
     stop = threading.Event()
@@ -65,28 +67,30 @@ def process_video(video_id: int) -> None:
     heartbeat.start()
     try:
         final = _process(video_id, r)
-        if final:  # after commit; a lost event must not change the job result
+        # Publish after the commit; a lost event must not change the job result.
+        if final:
             try:
                 publish_event(r, video_id, user_id, telegram_id, *final)
             except Exception as e:
                 log.warning("event for video %s not published: %s", video_id, type(e).__name__)
     finally:
         stop.set()
-        heartbeat.join()  # no renewal may run after the release
+        # No renewal may run after the release.
+        heartbeat.join()
         try:
             lock.release()
-        except LockError:  # TTL ran out meanwhile
+        # The TTL may already have run out.
+        except LockError:
             pass
 
 
 def _process(video_id: int, r) -> tuple[str, str | None] | None:
-    """Download → transcribe → summarize → save. Failures are written as status='error' + a short code."""
     Session = get_sync_sessionmaker()
     with Session.begin() as s:
         claimed = s.execute(
             update(Video).where(Video.id == video_id, Video.status.in_(("pending", "processing")))
             .values(status="processing").returning(Video.user_id, Video.url)).first()
-        if not claimed:  # deleted, or already done/error (duplicate job): nothing to do
+        if not claimed:
             return
         user_id, url = claimed
         existing = list(s.scalars(
@@ -94,7 +98,8 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
             .where(Tag.user_id == user_id, VideoTag.removed.is_(False))
             .group_by(Tag.id, Tag.name).order_by(func.count().desc(), Tag.name).limit(EXISTING_TAGS_MAX)))
 
-    def save_partial(p: PipelineResult) -> None:  # an LLM failure must not lose the transcript
+    # Save the transcript early, so that an LLM failure does not lose it.
+    def save_partial(p: PipelineResult) -> None:
         with Session.begin() as s:
             s.execute(update(Video).where(*_processing(video_id)).values(
                 title=p.title, author=p.author, duration_sec=p.duration_sec, transcript=p.transcript,
@@ -107,10 +112,12 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
             code = e.code
         else:
             code = "timeout" if isinstance(e, JobTimeoutException) else "internal_error"
-            log.error("video %s failed: %s", video_id, type(e).__name__)  # type only: text may hold paths and URLs
+            # Log the type only, because the exception text may hold paths and URLs.
+            log.error("video %s failed: %s", video_id, type(e).__name__)
         job = get_current_job()
         if isinstance(e, PipelineError) and e.transient and job and job.retries_left:
-            raise  # RQ retries with backoff; the row stays 'processing'
+            # RQ retries with backoff while the row stays 'processing'.
+            raise
         with Session.begin() as s:
             hit = s.execute(update(Video).where(*_processing(video_id)).values(
                 status="error", error_reason=code).returning(Video.id)).first()
@@ -123,9 +130,10 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
                 duration_sec=res.duration_sec, transcript=res.transcript, language=res.language,
                 transcript_model=res.transcript_model, ai_summary=res.summary,
                 llm_input_tokens=res.input_tokens, llm_output_tokens=res.output_tokens).returning(Video.edited_by_user)).first()
-            if row and not row[0]:  # row is None: deleted meanwhile, write nothing
+            if row and not row.edited_by_user:
                 attach_ai_tags(s, video_id, user_id, res.tags)
-    except Exception as e:  # rolled back (deadlock, DB restart): do not leave the row in 'processing'
+    # The save rolled back (deadlock, database restart), so do not leave the row in 'processing'.
+    except Exception as e:
         log.error("final save of video %s failed: %s", video_id, type(e).__name__)
         with Session.begin() as s:
             hit = s.execute(update(Video).where(*_processing(video_id)).values(

@@ -1,4 +1,3 @@
-"""Step 1.5-A: app.bot.messages (A16)."""
 import re
 import string
 
@@ -23,6 +22,23 @@ def test_default_lang_is_ru():
 
 def test_messages_ru_is_not_empty():
     assert len(_ru()) > 0
+
+
+@pytest.mark.parametrize(
+    "text,kw,expected",
+    [
+        ("", {}, ""),
+        ("abcd", {}, "abcd"),
+        ("ab cd", {}, "ab…"),
+        ("ab cd", {"rstrip": False}, "ab …"),
+        ("a\nb", {}, "a\nb"),
+        ("a \n b", {"collapse": True}, "a b"),
+    ],
+)
+def test_cut_limits_length_with_an_ellipsis(text, kw, expected):
+    from app.bot.messages import cut
+
+    assert cut(text, 4, **kw) == expected
 
 
 def test_esc_str_escapes_html_but_not_quotes():

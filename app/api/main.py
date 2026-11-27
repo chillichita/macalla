@@ -7,7 +7,7 @@ from app.config import settings
 if not settings.api_key:
     raise RuntimeError("API_KEY is not set")
 
-docs = settings.docs_enabled or None  # None switches the page off
+docs = settings.docs_enabled
 app = FastAPI(
     title="Macalla API", version="0.1.0",
     docs_url="/docs" if docs else None, redoc_url="/redoc" if docs else None, openapi_url="/openapi.json" if docs else None,

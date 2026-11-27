@@ -2,7 +2,7 @@ import os
 import uuid
 from pathlib import Path
 
-# app/config.py builds Settings() at import and api_key is required.
+# app.api.main refuses to import without an API key.
 os.environ.setdefault("API_KEY", "test")
 
 import pytest
@@ -15,16 +15,38 @@ def read(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
 
 
-@pytest.hookimpl(tryfirst=True)  # before `-m` deselects by mark
+# Run before -m deselects tests by mark.
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items):
-    """The folder decides the marks: integration/ and e2e/ need Docker, e2e/ is also slow."""
+    """Mark tests by folder: integration/ and e2e/ need Docker, and e2e/ is also slow."""
     for item in items:
         folder = item.path.relative_to(ROOT / "tests").parts[0]
         if folder in ("integration", "e2e"):
             item.add_marker(pytest.mark.docker)
         if folder == "e2e":
             item.add_marker(pytest.mark.slow)
-    items.sort(key=lambda i: i.get_closest_marker("slow") is not None)  # e2e last: it stops the stack, Postgres included
+    # Run e2e last, because it stops the stack, Postgres included.
+    items.sort(key=lambda i: i.get_closest_marker("slow") is not None)
+
+
+class FakeStore:
+    def __init__(self):
+        self.msgs, self.batch = {}, set()
+
+    async def set_msg(self, vid, chat, msg):
+        self.msgs[vid] = (chat, msg)
+
+    async def get_msg(self, vid):
+        return self.msgs.get(vid)
+
+    async def set_batch(self, vid):
+        self.batch.add(vid)
+
+    async def in_batch(self, vid):
+        return vid in self.batch
+
+    async def end_batch(self, vid):
+        self.batch.discard(vid)
 
 
 @pytest.fixture(scope="session")
@@ -37,7 +59,7 @@ def override():
     return yaml.safe_load(read("docker-compose.override.yml"))
 
 
-# --- step 1.3 API fixtures (lazy imports: static tests must not need Postgres/httpx) ---
+# The fixtures below import lazily, so that unit tests need neither Postgres nor httpx.
 
 
 def _patch_settings(monkeypatch):
@@ -46,7 +68,8 @@ def _patch_settings(monkeypatch):
     monkeypatch.setattr(settings, "api_key", "test-key")
     monkeypatch.setattr(settings, "allowed_user_ids", [111, 222, 333, 444, 555])
     monkeypatch.setattr(settings, "api_rate_limit", 10)
-    monkeypatch.setattr(settings, "auth_fail_limit", 1000)  # many tests send wrong keys; the throttle has its own tests with the real value
+    # Many tests send wrong keys; the throttle has its own tests with the real limit.
+    monkeypatch.setattr(settings, "auth_fail_limit", 1000)
 
 
 def _app_and_deps():
@@ -58,7 +81,7 @@ def _app_and_deps():
 
 @pytest.fixture
 def api_nodb(monkeypatch):
-    """ASGI app with fake redis/queue/resolver and a session that must never be used."""
+    """Yield an API client with fake dependencies and a session that must never be used."""
     from api_support import Api
 
     _patch_settings(monkeypatch)
@@ -69,7 +92,7 @@ def api_nodb(monkeypatch):
 
 @pytest.fixture(scope="session")
 def api_dburl():
-    """Throwaway database migrated to head (never the dev one)."""
+    """Yield the URL of a throwaway migrated database, never the dev one."""
     from alembic import command
     from alembic.config import Config
     from sqlalchemy import create_engine, text
@@ -101,7 +124,7 @@ def api_dburl():
 
 @pytest.fixture
 def api(api_dburl, monkeypatch):
-    """ASGI app wired to the throwaway database; tables are truncated before and after each test."""
+    """Yield an API client on the throwaway database, truncating the tables before and after."""
     from sqlalchemy import create_engine
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
@@ -111,7 +134,8 @@ def api(api_dburl, monkeypatch):
     _patch_settings(monkeypatch)
     app, deps = _app_and_deps()
     sync = create_engine(api_dburl.update_query_dict({"connect_timeout": "2"}))
-    aeng = create_async_engine(api_dburl.set(drivername="postgresql+asyncpg"), poolclass=NullPool)  # NullPool: each request runs in its own event loop
+    # NullPool is needed because each request runs in its own event loop.
+    aeng = create_async_engine(api_dburl.set(drivername="postgresql+asyncpg"), poolclass=NullPool)
     a = Api(app, deps, engine=aeng, sync_engine=sync)
     a.reset()
     yield a

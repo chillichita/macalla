@@ -1,4 +1,3 @@
-"""Steps 1.5-D..H: access middleware, message editing, buttons, wait modes, search screens, batch. Fakes only, no network."""
 import asyncio
 import time
 from types import SimpleNamespace
@@ -11,6 +10,7 @@ from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 
 from bot_support import ALLOWED, STRANGER, FakeApi, api_error, make_video
+from conftest import FakeStore
 
 CHAT = ALLOWED
 
@@ -20,7 +20,7 @@ def _settings(monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "allowed_user_ids", [ALLOWED])
-    monkeypatch.setattr(settings, "bot_edit_interval", 0)  # no real waiting in tests
+    monkeypatch.setattr(settings, "bot_edit_interval", 0)
 
 
 def run(coro):
@@ -45,33 +45,11 @@ class Bot:
         return SimpleNamespace(chat=SimpleNamespace(id=kw["chat_id"]), message_id=900 + len(self.sent))
 
 
-class Store:
-    def __init__(self):
-        self.msgs, self.batch = {}, set()
-
-    async def set_msg(self, vid, chat, msg):
-        self.msgs[vid] = (chat, msg)
-
-    async def get_msg(self, vid):
-        return self.msgs.get(vid)
-
-    async def set_batch(self, vid):
-        self.batch.add(vid)
-
-    async def in_batch(self, vid):
-        return vid in self.batch
-
-    async def end_batch(self, vid):
-        self.batch.discard(vid)
-
-
 def fsm():
     return FSMContext(MemoryStorage(), StorageKey(1, CHAT, ALLOWED))
 
 
 class Api:
-    """In-memory videos for one user, shaped like the real API answers."""
-
     def __init__(self, *videos):
         self.videos = {v["id"]: v for v in videos}
         self.calls = []
@@ -133,15 +111,12 @@ def press(api, bot, state, a, v=0, i=0, query=None, store=None):
     from app.bot import callbacks, ui
 
     query = query or cq()
-    run(callbacks.on_callback(query, ui.Cb(a=a, v=v, i=i), api, bot, state, store))
+    run(callbacks.on_callback(query, ui.Cb(a=a, v=v, i=i), api, bot, state, store or FakeStore()))
     return query
 
 
 def toast(query):
     return query.answer.await_args.args[0] if query.answer.await_args.args else None
-
-
-# --- access ---------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("uid,chat_type,passes", [(ALLOWED, "private", True), (STRANGER, "private", False), (ALLOWED, "group", False)])
@@ -172,9 +147,6 @@ def test_access_middleware_drops_updates_without_user_or_chat():
     assert called == []
 
 
-# --- editing --------------------------------------------------------------------------------------
-
-
 def test_edit_waits_between_edits_of_one_message(monkeypatch):
     from app.bot import ui
     from app.config import settings
@@ -190,7 +162,7 @@ def test_edit_waits_between_edits_of_one_message(monkeypatch):
     async def go():
         for _ in range(2):
             await ui.edit(Bot(), 1, 2, "x", sleep=sleep, clock=lambda: now[0])
-        await ui.edit(Bot(), 1, 3, "x", sleep=sleep, clock=lambda: now[0])  # another message: no wait
+        await ui.edit(Bot(), 1, 3, "x", sleep=sleep, clock=lambda: now[0])
 
     run(go())
 
@@ -207,7 +179,8 @@ def test_concurrent_edits_of_one_message_keep_the_interval(monkeypatch):
 
     async def sleep(s):
         wake = now[0] + s
-        await asyncio.sleep(0)  # both sleepers are waiting before the clock moves
+        # Both sleepers must be waiting before the clock moves.
+        await asyncio.sleep(0)
         now[0] = max(now[0], wake)
 
     class TimedBot(Bot):
@@ -232,9 +205,6 @@ def test_edit_not_modified_is_success_other_bad_request_is_false():
     assert run(ui.edit(bot, 1, 2, "x")) is True
     bot.edit_error = TelegramBadRequest(method=None, message="Bad Request: message to edit not found")
     assert run(ui.edit(bot, 1, 2, "x")) is False
-
-
-# --- keyboards ------------------------------------------------------------------------------------
 
 
 def labels(kb):
@@ -276,13 +246,10 @@ def test_all_button_labels_are_short_and_use_allowed_emoji_only():
             assert len(b.text) <= 20
 
 
-# --- deliver: edit in place -----------------------------------------------------------------------
-
-
 def test_deliver_edits_the_accepted_message_with_lead_and_buttons():
     from app.bot.events import deliver
 
-    api, bot, store = FakeApi(), Bot(), Store()
+    api, bot, store = FakeApi(), Bot(), FakeStore()
     api.add(ALLOWED, make_video(1, retry_count=0))
     store.msgs[1] = (CHAT, 50)
 
@@ -297,7 +264,7 @@ def test_deliver_edits_the_accepted_message_with_lead_and_buttons():
 def test_deliver_sends_a_new_card_when_the_accepted_message_cannot_be_edited():
     from app.bot.events import deliver
 
-    api, bot, store = FakeApi(), Bot(), Store()
+    api, bot, store = FakeApi(), Bot(), FakeStore()
     api.add(ALLOWED, make_video(1))
     store.msgs[1] = (CHAT, 50)
     bot.edit_error = TelegramBadRequest(method=None, message="message to edit not found")
@@ -310,16 +277,13 @@ def test_deliver_sends_a_new_card_when_the_accepted_message_cannot_be_edited():
 def test_deliver_skips_a_video_of_a_running_batch_without_marking_it():
     from app.bot.events import deliver
 
-    api, bot, store = FakeApi(), Bot(), Store()
+    api, bot, store = FakeApi(), Bot(), FakeStore()
     api.add(ALLOWED, make_video(1))
     store.batch.add(1)
 
     assert run(deliver(bot, api, ALLOWED, 1, store)) == "skipped"
 
     assert bot.sent == [] and bot.edits == [] and api.names("mark_notified") == []
-
-
-# --- card buttons ---------------------------------------------------------------------------------
 
 
 def test_more_button_expands_and_less_collapses_keeping_the_back_row():
@@ -361,16 +325,13 @@ def test_callback_api_failure_gives_toast_not_a_hung_button():
     assert toast(q) and q.answer.await_count == 1
 
 
-# --- tags screen ----------------------------------------------------------------------------------
-
-
 def test_tags_screen_toggle_removes_and_returns_a_tag_with_toasts_and_marks_edited():
     api, bot, state = Api(video()), Bot(), fsm()
 
     press(api, bot, state, "tg", v=4)
     assert labels(bot.edits[-1]["reply_markup"])[0] == ["✅ python", "✅ ml"]
 
-    q = press(api, bot, state, "tt", v=4, i=0)  # python is an AI tag: removed
+    q = press(api, bot, state, "tt", v=4, i=0)
     assert toast(q) == "Тег «python» убран"
     assert labels(bot.edits[-1]["reply_markup"])[0] == ["⬜ python", "✅ ml"]
 
@@ -381,11 +342,12 @@ def test_tags_screen_toggle_removes_and_returns_a_tag_with_toasts_and_marks_edit
 
 def test_tag_limit_error_is_a_toast_and_the_screen_stays():
     v = video()
-    v["user_tags"] = [f"t{i}" for i in range(9)]  # 10 with python
+    v["user_tags"] = [f"t{i}" for i in range(9)]
     api, bot, state = Api(v), Bot(), fsm()
     press(api, bot, state, "tg", v=4)
-    press(api, bot, state, "tt", v=4, i=0)  # python removed -> 9 active
-    api.videos[4]["user_tags"] += ["a", "b"]  # state outside the bot: now 11 candidates on return
+    press(api, bot, state, "tt", v=4, i=0)
+    # Tags added outside the bot make 11 candidates on return.
+    api.videos[4]["user_tags"] += ["a", "b"]
 
     q = press(api, bot, state, "tt", v=4, i=0)
 
@@ -409,9 +371,6 @@ def test_tags_done_returns_the_card():
     assert "<b>#4</b>" in bot.edits[-1]["text"] and labels(bot.edits[-1]["reply_markup"])[0][0] == "Теги"
 
 
-# --- delete / retry -------------------------------------------------------------------------------
-
-
 def test_delete_preview_then_confirm_then_repeat_is_not_an_error():
     api, bot, state = Api(video(user_note="n")), Bot(), fsm()
 
@@ -423,7 +382,7 @@ def test_delete_preview_then_confirm_then_repeat_is_not_an_error():
     q = press(api, bot, state, "dy", v=4)
     assert toast(q) == "Удалено #4" and bot.edits[-1]["text"] == "Удалено #4" and 4 not in api.videos
 
-    q = press(api, bot, state, "dy", v=4)  # old button pressed again
+    q = press(api, bot, state, "dy", v=4)
     assert toast(q) == "Удалено #4" and q.answer.await_count == 1
 
 
@@ -436,7 +395,7 @@ def test_delete_cancel_returns_the_card_with_a_toast():
 
 
 def test_retry_turns_the_message_into_accepted_and_remembers_it():
-    api, store, bot, state = Api(video(status="error")), Store(), Bot(), fsm()
+    api, store, bot, state = Api(video(status="error")), FakeStore(), Bot(), fsm()
 
     q = press(api, bot, state, "rt", v=4, store=store)
 
@@ -450,9 +409,6 @@ def test_retry_at_the_limit_gives_a_toast_and_drops_the_retry_button():
 
     assert toast(q) == "Лимит повторов исчерпан"
     assert labels(bot.markups[-1]["reply_markup"]) == [["Удалить"]]
-
-
-# --- wait modes -----------------------------------------------------------------------------------
 
 
 def message(text, uid=ALLOWED):
@@ -477,7 +433,7 @@ def send_text(api, bot, state, text):
 async def _enter(api, bot, state, a, q):
     from app.bot import callbacks, ui
 
-    await callbacks.on_callback(q, ui.Cb(a=a, v=4), api, bot, state, None)
+    await callbacks.on_callback(q, ui.Cb(a=a, v=4), api, bot, state, FakeStore())
 
 
 def enter(api, bot, state, a="nt"):
@@ -489,7 +445,8 @@ def enter(api, bot, state, a="nt"):
 async def _enter_and_stop(api, bot, state, a, q):
     await _enter(api, bot, state, a, q)
     for t in list(__import__("app.bot.callbacks", fromlist=["_tasks"])._tasks):
-        t.cancel()  # the timeout task belongs to a loop that ends with this call
+        # The timeout task belongs to a loop that ends with this call.
+        t.cancel()
 
 
 def test_note_button_sends_a_prompt_with_cancel_and_starts_the_mode():
@@ -510,7 +467,7 @@ def test_note_text_is_saved_prompt_edited_and_card_refreshed():
 
     m, skipped = send_text(api, bot, state, "сравнить с https://x.com/a")
 
-    assert not skipped and api.videos[4]["user_note"] == "сравнить с https://x.com/a"  # a link with words is note text
+    assert not skipped and api.videos[4]["user_note"] == "сравнить с https://x.com/a"
     assert m.answer.await_args.args[0] == "Заметка сохранена для #4"
     assert any(e["text"] == "Заметка для #4 получена." and e["message_id"] == 77 for e in bot.edits)
     assert any(e["message_id"] == 50 and "Заметка:" in e["text"] for e in bot.edits)
@@ -639,9 +596,6 @@ def test_mode_when_the_video_was_deleted_meanwhile_is_cancelled_with_a_message()
     assert bot.edits[-1]["text"] == "Запись #4 удалена, ввод отменён." and run(state.get_state()) is None
 
 
-# --- search screens -------------------------------------------------------------------------------
-
-
 def archive(n):
     return Api(*[video(i, title=f"видео {i}") for i in range(1, n + 1)])
 
@@ -707,9 +661,6 @@ def test_search_mode_link_only_message_is_a_new_video_not_a_query():
     assert skipped and run(state.get_state()) is None
 
 
-# --- home -----------------------------------------------------------------------------------------
-
-
 def test_home_shows_count_with_plural_or_empty_text_and_how_screen_goes_back():
     from app.bot import ui
 
@@ -734,8 +685,6 @@ def test_start_sends_one_home_message_and_survives_an_api_outage():
     assert m.answer.await_count == 1 and "Архив пока пуст" in m.answer.await_args.args[0]
 
 
-# --- link intake: per-link messages and batch -----------------------------------------------------
-
 TT = "https://vm.tiktok.com/"
 
 
@@ -751,7 +700,7 @@ def lr(i, status="pending", duplicate=False, requeued=False):
 def test_new_link_gets_its_own_accepted_message_and_it_is_remembered():
     from app.bot import handlers
 
-    m, store = message(TT + "a"), Store()
+    m, store = message(TT + "a"), FakeStore()
 
     run(handlers.on_text(m, link_api([lr(13)]), Bot(), store))
 
@@ -766,7 +715,7 @@ def test_duplicate_of_a_finished_video_answers_with_its_card_and_buttons():
     api.get_video = AsyncMock(return_value=video(5))
     m = message(TT + "a")
 
-    run(handlers.on_text(m, api, Bot(), Store()))
+    run(handlers.on_text(m, api, Bot(), FakeStore()))
 
     assert m.answer.await_args.args[0].startswith("<i>Уже сохранено #5</i>")
     assert labels(m.answer.await_args.kwargs["reply_markup"])[0][0] == "Теги"
@@ -779,7 +728,7 @@ def test_duplicate_with_exhausted_retries_has_no_retry_button_and_no_retry_text(
     api.get_video = AsyncMock(return_value=video(5, status="error", retry_count=3, error_reason="download_failed"))
     m = message(TT + "a")
 
-    run(handlers.on_text(m, api, Bot(), Store()))
+    run(handlers.on_text(m, api, Bot(), FakeStore()))
 
     assert "/retry" not in m.answer.await_args.args[0]
     assert labels(m.answer.await_args.kwargs["reply_markup"]) == [["Удалить"]]
@@ -790,7 +739,7 @@ def test_batch_threshold_routes_four_links_to_one_batch_message_and_three_to_sep
 
     started = []
     monkeypatch.setattr(batch, "start", lambda *a: started.append(a))
-    store = Store()
+    store = FakeStore()
 
     run(handlers.on_text(message("\n".join(f"{TT}{i}" for i in range(3))), link_api([lr(1), lr(2), lr(3)]), Bot(), store))
     assert started == []
@@ -830,7 +779,7 @@ def test_batch_summary_names_saved_failed_duplicate_unsupported_and_sends_no_car
         async def mark_notified(self, tg, vid):
             self.marked.append(vid)
 
-    api, store, bot = BApi(), Store(), Bot()
+    api, store, bot = BApi(), FakeStore(), Bot()
     links = [TT + "a", TT + "b", TT + "c", TT + "dup", "https://youtu.be/x", "https://example.com/bad"]
 
     run_batch(api, store, bot, links)
@@ -841,7 +790,7 @@ def test_batch_summary_names_saved_failed_duplicate_unsupported_and_sends_no_car
     assert "#11 Борщ" in final and "#13 Суп" in final and "#12 не получилось: не удалось скачать видео" in final
     assert "Уже были в архиве: #5" in final and "Другие площадки, пока не поддерживаются: 1" in final and "Не ссылки TikTok: 1" in final
     assert sorted(api.marked) == [11, 12, 13]
-    assert store.batch == set()  # keys released
+    assert store.batch == set()
 
 
 def test_batch_rate_limit_lists_the_links_that_were_not_accepted():
@@ -859,7 +808,7 @@ def test_batch_rate_limit_lists_the_links_that_were_not_accepted():
 
     bot = Bot()
 
-    run_batch(BApi(), Store(), bot, [TT + "a", TT + "b", TT + "c", TT + "d"])
+    run_batch(BApi(), FakeStore(), bot, [TT + "a", TT + "b", TT + "c", TT + "d"])
 
     final = bot.edits[-1]["text"]
     assert "Принято 2 из 4 ссылок. Остальные пришлите через 17 с:" in final and final.endswith(TT + "d")
@@ -880,7 +829,7 @@ def test_batch_gives_up_waiting_and_releases_unfinished_videos_for_the_sweep(mon
         async def mark_notified(self, tg, vid):
             raise AssertionError("an unfinished video must not be marked")
 
-    store, bot = Store(), Bot()
+    store, bot = FakeStore(), Bot()
 
     run_batch(BApi(), store, bot, [TT + "a"] * 4)
 
@@ -888,8 +837,6 @@ def test_batch_gives_up_waiting_and_releases_unfinished_videos_for_the_sweep(mon
 
 
 class DoneApi:
-    """Every posted link becomes a finished video."""
-
     def __init__(self):
         self.marked = []
 
@@ -904,7 +851,7 @@ class DoneApi:
 
 
 def test_batch_summary_is_sent_as_a_new_message_when_the_progress_message_cannot_be_edited():
-    api, store, bot = DoneApi(), Store(), Bot()
+    api, store, bot = DoneApi(), FakeStore(), Bot()
     bot.edit_error = TelegramBadRequest(method=None, message="message to edit not found")
 
     run_batch(api, store, bot, [TT + c for c in "abcd"])
@@ -917,17 +864,18 @@ def test_batch_summary_is_sent_as_a_new_message_when_the_progress_message_cannot
 def test_batch_marks_nothing_when_the_summary_can_be_neither_edited_nor_sent():
     class DeadBot(Bot):
         async def send_message(self, **kw):
-            if self.sent:  # the progress message goes out, the summary does not
+            # Only the progress message goes out; the summary fails.
+            if self.sent:
                 raise TelegramBadRequest(method=None, message="chat not found")
             return await super().send_message(**kw)
 
-    api, store, bot = DoneApi(), Store(), DeadBot()
+    api, store, bot = DoneApi(), FakeStore(), DeadBot()
     bot.edit_error = TelegramBadRequest(method=None, message="message to edit not found")
 
     with pytest.raises(TelegramBadRequest):
         run_batch(api, store, bot, [TT + c for c in "abcd"])
 
-    assert api.marked == [] and store.batch == set()  # released: the sweep sends the cards
+    assert api.marked == [] and store.batch == set()
 
 
 def test_batch_summary_with_ten_huge_rate_limited_links_fits_the_telegram_limit():
@@ -935,7 +883,7 @@ def test_batch_summary_with_ten_huge_rate_limited_links_fits_the_telegram_limit(
     bot = Bot()
     links = [(f"{TT}{i}/" + "x" * 2048)[:2048] for i in range(10)]
 
-    run_batch(api, Store(), bot, links)
+    run_batch(api, FakeStore(), bot, links)
 
     final = bot.edits[-1]["text"]
     assert len(final) <= 4096

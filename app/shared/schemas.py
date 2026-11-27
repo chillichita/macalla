@@ -4,12 +4,20 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator
 
-TagName = Annotated[str, Field(max_length=64)]  # real limit (32) is checked in the route
+FINAL_STATUSES = ("done", "error")
+NOTE_MAX = 4000
+# This limits manual retries counted in videos.retry_count; the worker's automatic retries must not use that column.
+MAX_RETRIES = 3
+
+# The real tag limit is MAX_TAG_LEN, checked in the route.
+TagName = Annotated[str, Field(max_length=64)]
 
 
 class LinkCreate(BaseModel):
-    url: str = Field(max_length=8192)  # the 2048 rule lives in validate_and_hash; this only bounds the body
-    source: str = "tiktok"  # user_id is never accepted from the client
+    # This only bounds the body; the URL length limit lives in validate_and_hash.
+    url: str = Field(max_length=8192)
+    # Never accept user_id from the client.
+    source: str = "tiktok"
 
 
 class LinkResult(BaseModel):
@@ -34,7 +42,7 @@ class VideoOut(BaseModel):
     user_tags: list[str] = []
     user_note: str | None = None
     edited_by_user: bool = False
-    retry_count: int = 0  # manual retries used; the bot hides the retry button at the limit
+    retry_count: int = 0
     notified_at: datetime | None = None
     created_at: datetime
 
@@ -50,11 +58,12 @@ class TagsPatch(BaseModel):
 
 
 class NotePatch(BaseModel):
-    note: str | None = Field(None, max_length=4000)
+    note: str | None = Field(None, max_length=NOTE_MAX)
 
     @field_validator("note")
     @classmethod
     def _no_nul(cls, v):
-        if v and "\x00" in v:  # Postgres text cannot hold NUL
+        # Postgres text cannot hold NUL.
+        if v and "\x00" in v:
             raise ValueError("NUL")
         return v

@@ -1,4 +1,3 @@
-"""Step 1.4-A pipeline (app/worker/pipeline.py): no DB, no network. subprocess, faster_whisper and anthropic are faked."""
 import json
 import re
 import subprocess
@@ -24,13 +23,13 @@ def tool_block(summary="Короткое резюме", tags=("Python", "AI")):
 
 
 class Out(str):
-    def decode(self, *a, **k):  # in case the implementation runs subprocess in bytes mode
+    # This serves code that runs subprocess in bytes mode.
+    def decode(self, *a, **k):
         return str(self)
 
 
+# Every capitalized attribute is an exception class that subclasses APIError.
 class _Mod(types.ModuleType):
-    """Fake third-party module: any CapitalizedName is an exception class (subclass of APIError)."""
-
     def __getattr__(self, name):
         if name[:1].isupper():
             exc = type(name, (Exception,) if name == "APIError" else (self.APIError,), {})
@@ -62,8 +61,10 @@ class Env:
             "title": "Title", "uploader": "alice", "duration": 30, "filesize": 1000,
             "description": "Рецепт борща #борщ", "tags": ["борщ"],
         }
-        self.fail = {}  # stage ("info" | "download" | "ffmpeg") -> "rc" | "timeout"
-        self.no_file = False  # yt-dlp "succeeds" but writes nothing
+        # This maps a stage ("info", "download" or "ffmpeg") to "rc" or "timeout".
+        self.fail = {}
+        # yt-dlp reports success but writes no file.
+        self.no_file = False
         self.segments = [seg("Привет, это тестовая речь")]
         self.language = "ru"
         self.whisper_raises = None
@@ -73,7 +74,6 @@ class Env:
         self.calls, self.events = [], []
         self.whisper_init, self.whisper_calls, self.llm_init, self.llm_calls = [], [], [], []
 
-    # --- fakes ---
     def subprocess_run(self, cmd, *a, **kw):
         self.calls.append((cmd, kw))
         argv = [str(c) for c in cmd]
@@ -136,7 +136,6 @@ class Env:
 
         return FakeAnthropic
 
-    # --- helpers ---
     def run(self, existing=(), **kw):
         return self.p.run(URL, list(existing), **kw)
 
@@ -151,11 +150,8 @@ class Env:
 @pytest.fixture
 def env(monkeypatch, tmp_path):
     from app.config import settings
+    from app.worker import pipeline as p
 
-    try:
-        from app.worker import pipeline as p
-    except ImportError:
-        pytest.fail("app.worker.pipeline does not exist yet (step 1.4-A)")
     base = tmp_path / "tmp"
     base.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(base))
@@ -166,7 +162,7 @@ def env(monkeypatch, tmp_path):
     fw.WhisperModel, an.Anthropic, an.APIError = e.make_whisper(), e.make_anthropic(), type("APIError", (Exception,), {})
     monkeypatch.setitem(sys.modules, "faster_whisper", fw)
     monkeypatch.setitem(sys.modules, "anthropic", an)
-    # the module may have bound the names at import time: patch those too
+    # The module may have bound these names at import time, so patch them there too.
     for name, fake in (("WhisperModel", fw.WhisperModel), ("Anthropic", an.Anthropic), ("anthropic", an), ("faster_whisper", fw)):
         if hasattr(p, name):
             monkeypatch.setattr(p, name, fake)
@@ -176,9 +172,6 @@ def env(monkeypatch, tmp_path):
 
 def leftovers(env):
     return list(env.base.iterdir())
-
-
-# ---------------------------------------------------------------- P1
 
 
 def test_run_success_returns_full_result(env):
@@ -199,9 +192,6 @@ def test_run_success_uses_tempdir_and_removes_it(env):
     outputs = [a for c, _ in env.calls for a in map(str, c) if str(env.base) in a]
     assert outputs, "files must live under tempfile.tempdir"
     assert leftovers(env) == []
-
-
-# ---------------------------------------------------------------- P2
 
 
 FAILURES = [
@@ -240,9 +230,6 @@ def test_run_failure_raises_expected_code_without_leaking_and_cleans_tempdir(env
     msg = str(ei.value)
     assert "tiktok.com" not in msg and "alice" not in msg and str(env.base) not in msg and "secret" not in msg
     assert leftovers(env) == []
-
-
-# ---------------------------------------------------------------- P3
 
 
 @pytest.mark.parametrize("info", [{"duration": 1801}, {"duration": 99999}])
@@ -296,14 +283,11 @@ def test_download_passes_max_filesize_guard(env):
     assert cmd[cmd.index("--max-filesize") + 1] == "500M"
 
 
-# ---------------------------------------------------------------- P4
-
-
 def test_ytdlp_commands_put_double_dash_before_url(env):
     env.run()
 
     ytdlp = [c for c, _ in env.calls if "ffmpeg" not in str(c[0]).lower()]
-    assert len(ytdlp) == 2  # metadata + download
+    assert len(ytdlp) == 2
     for cmd in ytdlp:
         assert "--" in cmd
         assert cmd[cmd.index("--") + 1] == URL
@@ -313,7 +297,7 @@ def test_ytdlp_commands_put_double_dash_before_url(env):
 def test_subprocess_calls_use_arg_lists_without_shell(env):
     env.run()
 
-    assert len(env.calls) == 3  # info, download, ffmpeg
+    assert len(env.calls) == 3
     for cmd, kw in env.calls:
         assert isinstance(cmd, (list, tuple))
         assert not kw.get("shell")
@@ -326,9 +310,6 @@ def test_file_names_do_not_contain_parts_of_url(env):
         for arg in cmd:
             if str(env.base) in str(arg):
                 assert VIDEO_ID not in str(arg) and "alice" not in str(arg) and "tiktok" not in str(arg)
-
-
-# ---------------------------------------------------------------- P5
 
 
 def _no_speech_assert(env, r):
@@ -435,9 +416,6 @@ def test_no_speech_without_description_and_tags_skips_llm(env, desc):
     assert r.no_speech is True
 
 
-# ---------------------------------------------------------------- P6
-
-
 def test_llm_call_forces_save_summary_tool_with_configured_model_and_timeout(env):
     env.run()
 
@@ -468,7 +446,7 @@ def test_run_invalid_llm_answer_raises_llm_error(env, case):
     with pytest.raises(env.p.PipelineError) as ei:
         env.run()
 
-    assert ei.value.code == "llm_error" and ei.value.transient  # the next answer may well be valid
+    assert ei.value.code == "llm_error" and ei.value.transient
     assert leftovers(env) == []
 
 
@@ -483,9 +461,6 @@ def test_run_longer_summary_is_cut_to_2000_chars(env, length):
     env.llm_content = [tool_block("  " + "x" * length)]
 
     assert env.run().summary == "x" * 2000
-
-
-# ---------------------------------------------------------------- P7
 
 
 @pytest.mark.parametrize("tag", ["transcript", "metadata", "existing_tags"])
@@ -514,9 +489,6 @@ def test_prompt_truncates_long_transcript_but_result_keeps_it_whole(env, monkeyp
     prompt = user_prompt(env.llm_calls[0])
     assert "x" * 20000 in prompt and "x" * 20001 not in prompt
     assert r.transcript == "x" * 30000
-
-
-# ---------------------------------------------------------------- P8
 
 
 def test_clean_tags_normalizes_and_dedups(env):
@@ -555,9 +527,6 @@ def test_existing_user_tags_are_passed_inside_existing_tags_block(env):
     assert "борщ" in block.group(1) and "кулинария" in block.group(1)
 
 
-# ---------------------------------------------------------------- P9
-
-
 @pytest.mark.parametrize("key", ["", None])
 def test_run_without_anthropic_key_raises_llm_error_without_calling_sdk(env, monkeypatch, key):
     monkeypatch.setattr(env.p.settings, "anthropic_api_key", key)
@@ -565,12 +534,9 @@ def test_run_without_anthropic_key_raises_llm_error_without_calling_sdk(env, mon
     with pytest.raises(env.p.PipelineError) as ei:
         env.run()
 
-    assert ei.value.code == "llm_error" and not ei.value.transient  # a retry cannot bring the key
+    assert ei.value.code == "llm_error" and not ei.value.transient
     assert env.llm_calls == []
     assert leftovers(env) == []
-
-
-# ---------------------------------------------------------------- P10
 
 
 def test_on_transcript_runs_before_llm_with_transcript_meta_and_language(env):
@@ -597,9 +563,6 @@ def test_on_transcript_stays_called_when_llm_fails_afterwards(env):
 
     assert ei.value.code == "llm_error"
     assert len(seen) == 1 and seen[0].transcript
-
-
-# ---------------------------------------------------------------- audit B4: RQ job timeout
 
 
 @pytest.mark.parametrize("calls_before", [0, 1, 2], ids=["info", "download", "ffmpeg"])
@@ -634,9 +597,6 @@ def test_run_missing_binary_keeps_step_code(env, monkeypatch, calls_before, code
     assert ei.value.code == code
 
 
-# ---------------------------------------------------------------- audit B5: control and format characters
-
-
 def test_run_strips_control_and_format_chars_from_saved_texts(env):
     env.info.update(title="Ti\x00tle‮", uploader="al​ice\x07")
     env.segments = [seg("первая строка\nвторая\x00‮\tконец")]
@@ -659,9 +619,6 @@ def test_run_missing_title_and_uploader_stay_none(env):
     assert (r.title, r.author) == (None, None)
 
 
-# ---------------------------------------------------------------- audit H9: failures a retry would only repeat
-
-
 @pytest.mark.parametrize("raw", ["Python, AI", '["Python", "AI"]', "'Python',\n'AI',"])
 def test_run_tags_sent_as_a_string_are_split(env, raw):
     env.llm_content = [SimpleNamespace(type="tool_use", name="save_summary", input={"summary": "ok", "tags": raw})]
@@ -679,16 +636,14 @@ def test_run_answer_cut_off_by_max_tokens_is_not_retried(env):
     assert ei.value.code == "llm_error" and not ei.value.transient
 
 
-# ---------------------------------------------------------------- audit H10: RQ job timeout during the LLM call
-
-
 @pytest.mark.parametrize("wrapped", [False, True], ids=["raw", "wrapped_by_sdk"])
 def test_run_job_timeout_during_llm_call_is_not_turned_into_llm_error(env, wrapped):
     from rq.timeouts import JobTimeoutException
 
     timeout = JobTimeoutException("job timeout")
     env.llm_raises = timeout
-    if wrapped:  # the real SDK re-raises any error of the request as APIConnectionError
+    # The real SDK re-raises any error of the request as APIConnectionError.
+    if wrapped:
         env.llm_raises = env.anthropic.APIError("connection error")
         env.llm_raises.__cause__ = timeout
 

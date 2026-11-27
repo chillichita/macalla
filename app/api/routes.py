@@ -11,33 +11,35 @@ from app.api.errors import ApiError
 from app.api.urls import validate_and_hash
 from app.db.models import SEARCH_EXPR, Tag, User, Video, VideoTag
 from app.shared.jobs import enqueue_video
-from app.shared.schemas import LinkCreate, LinkResult, NotePatch, TagsPatch, VideoList, VideoOut
+from app.shared.schemas import (
+    FINAL_STATUSES, MAX_RETRIES, LinkCreate, LinkResult, NotePatch, TagsPatch, VideoList, VideoOut,
+)
 from app.shared.tags import MAX_TAG_LEN, MAX_TAGS_PER_VIDEO, normalize_tags
 
 log = logging.getLogger("macalla.api")
 router = APIRouter()
 
-MAX_RETRIES = 3  # manual retries per video (retry_count); the worker's own automatic retries must not use this column
 MAX_QUERY_LEN, MAX_TAG_FILTERS = 200, 10
 
 
+# Call this after the commit; on failure the row goes to error, so that a repeated POST or /retry queues it again.
 async def _enqueue(s: AsyncSession, queue, video_id: int, requeued: bool) -> None:
-    """After commit. On failure the row goes to error, so a repeated POST or /retry queues it again."""
     try:
         await asyncio.to_thread(enqueue_video, queue, video_id)
     except Exception as e:
         log.warning("enqueue failed for video %s: %s", video_id, type(e).__name__)
         values = {"status": "error", "error_reason": "queue_unavailable"}
         if requeued:
-            values["retry_count"] = Video.retry_count - 1  # no job was queued: give back what _requeue spent
-        # pending only: the job may have been written despite the error, and a worker already has the row
+            # No job was queued, so give back the retry that _requeue spent.
+            values["retry_count"] = Video.retry_count - 1
+        # Update pending rows only: the job may be queued despite the error, and a worker may own the row.
         await s.execute(update(Video).where(Video.id == video_id, Video.status == "pending").values(**values))
         await s.commit()
         raise ApiError(503, "queue_unavailable")
 
 
+# One atomic UPDATE moves error to pending, so that concurrent calls queue only one job.
 async def _requeue(s: AsyncSession, user: User, video_id: int) -> bool:
-    """error -> pending atomically (concurrent calls queue one job), at most MAX_RETRIES times per video."""
     return (await s.execute(
         update(Video)
         .where(Video.id == video_id, Video.user_id == user.id, Video.status == "error", Video.retry_count < MAX_RETRIES)
@@ -80,11 +82,11 @@ async def create_link(
     queue=Depends(get_queue),
     resolve=Depends(get_resolver),
 ):
-    """Accept a video URL for processing."""
     if body.source != "tiktok":
         raise ApiError(422, "invalid_url")
     url, h = await asyncio.to_thread(validate_and_hash, body.url, resolve)
-    for _ in range(2):  # the second pass covers a row deleted between the INSERT and the SELECT
+    # The second pass covers a row deleted between the INSERT and the SELECT.
+    for _ in range(2):
         vid = (await s.execute(
             insert(Video).values(user_id=user.id, url_hash=h, url=url, status="pending")
             .on_conflict_do_nothing(index_elements=["user_id", "url_hash"]).returning(Video.id)
@@ -120,21 +122,21 @@ async def list_videos(
     user: User = Depends(current_user),
     s: AsyncSession = Depends(get_session),
 ):
-    """Search and list archived videos."""
+    # A tag that normalizes to nothing is rejected, because a dropped filter would return the whole archive.
     if (
         (q and (len(q) > MAX_QUERY_LEN or "\x00" in q))
         or len(tag) > MAX_TAG_FILTERS
-        or any(len(t) > 64 or not normalize_tags([t]) for t in tag)  # a dropped filter would return the whole archive
+        or any(len(t) > 64 or not normalize_tags([t]) for t in tag)
     ):
         raise ApiError(422, "invalid_request")
     where = [Video.user_id == user.id]
     if q:
         esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        where.append(literal_column(SEARCH_EXPR).ilike(f"%{esc}%", escape="\\"))  # same expression as ix_videos_search_trgm
+        where.append(literal_column(SEARCH_EXPR).ilike(f"%{esc}%", escape="\\"))
     if status:
         where.append(Video.status == status)
-    if unnotified:  # finished videos whose result card the bot has not confirmed
-        where += [Video.status.in_(("done", "error")), Video.notified_at.is_(None)]
+    if unnotified:
+        where += [Video.status.in_(FINAL_STATUSES), Video.notified_at.is_(None)]
     for name in normalize_tags(tag):
         where.append(exists().where(
             VideoTag.video_id == Video.id, VideoTag.removed.is_(False), Tag.id == VideoTag.tag_id,
@@ -149,16 +151,16 @@ async def list_videos(
 
 @router.get("/api/videos/{video_id}", response_model=VideoOut)
 async def get_video(video_id: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    """Get video details."""
     return (await _outs(s, user, [await _owned(s, user, video_id)]))[0]
 
 
 @router.post("/api/videos/{video_id}/notified", status_code=204)
 async def mark_notified(video_id: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    """The bot sent the result card. Idempotent; a video that is not finished is left untouched."""
-    await _owned(s, user, video_id)  # 404 if foreign or missing
+    """Record that the bot sent the result card; idempotent, and unfinished videos stay untouched."""
+    # Raise 404 for a foreign or missing video, because the update below would silently match nothing.
+    await _owned(s, user, video_id)
     await s.execute(
-        update(Video).where(Video.id == video_id, Video.user_id == user.id, Video.status.in_(("done", "error")), Video.notified_at.is_(None))
+        update(Video).where(Video.id == video_id, Video.user_id == user.id, Video.status.in_(FINAL_STATUSES), Video.notified_at.is_(None))
         .values(notified_at=func.now())
     )
     await s.commit()
@@ -169,10 +171,11 @@ async def mark_notified(video_id: int, user: User = Depends(current_user), s: As
 async def update_tags(
     video_id: int, body: TagsPatch, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)
 ):
-    """Add or remove user tags; removing an AI tag only marks the link removed."""
+    """Apply the tag patch; removing an AI tag only marks its link as removed."""
     if not body.add and not body.remove:
         raise ApiError(422, "empty_patch")
-    v = await _owned(s, user, video_id, lock=True)  # serialises PATCHes of one video and waits out a concurrent DELETE
+    # The row lock serialises PATCHes of one video and waits out a concurrent DELETE.
+    v = await _owned(s, user, video_id, lock=True)
     add, rem = normalize_tags(body.add), normalize_tags(body.remove)
     active = dict((await s.execute(
         select(Tag.name, VideoTag.origin).join(VideoTag, VideoTag.tag_id == Tag.id)
@@ -184,7 +187,6 @@ async def update_tags(
         or len((set(active) - set(rem)) | set(add)) > MAX_TAGS_PER_VIDEO
     ):
         raise ApiError(422, "invalid_tags")
-    # a name already linked as a user tag, or a removal of a tag that is not linked, changes nothing
     changed = any(active.get(t) != "user" for t in add) or any(t in active for t in rem)
     if rem:
         ids = select(Tag.id).where(Tag.user_id == user.id, Tag.name.in_(rem))
@@ -207,7 +209,6 @@ async def update_tags(
 async def update_note(
     video_id: int, body: NotePatch, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)
 ):
-    """Update user note for a video."""
     if "note" not in body.model_fields_set:
         raise ApiError(422, "empty_patch")
     v = await _owned(s, user, video_id)
@@ -220,7 +221,7 @@ async def update_note(
 
 @router.delete("/api/videos/{video_id}", status_code=204)
 async def delete_video(video_id: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
-    """Delete in any status; video_tags go with it through ON DELETE CASCADE."""
+    """Delete the video in any status together with its tag links."""
     gone = (await s.execute(delete(Video).where(Video.id == video_id, Video.user_id == user.id).returning(Video.id))).scalar_one_or_none()
     await s.commit()
     if gone is None:
@@ -232,11 +233,11 @@ async def delete_video(video_id: int, user: User = Depends(current_user), s: Asy
 async def retry_video(
     video_id: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session), queue=Depends(get_queue)
 ):
-    """Queue an error video again, at most MAX_RETRIES times."""
+    """Queue an error video again; respond with 404, 409 or 503 if that is not possible."""
     requeued = await _requeue(s, user, video_id)
     await s.commit()
     if not requeued:
-        v = await _owned(s, user, video_id)  # 404 if foreign or missing
+        v = await _owned(s, user, video_id)
         raise ApiError(409, "retry_limit" if v.status == "error" else "not_retryable")
     await _enqueue(s, queue, video_id, True)
     return (await _outs(s, user, [await _owned(s, user, video_id)]))[0]

@@ -1,8 +1,8 @@
-"""All bot texts by language code. parse_mode is HTML: t() escapes every str value, templates are trusted."""
 import html
 
 DEFAULT_LANG = "ru"
 
+# parse_mode is HTML: templates are trusted, and t() escapes every str value that is not Raw.
 MESSAGES: dict[str, dict[str, str]] = {
     "ru": {
         "help": (
@@ -149,7 +149,7 @@ MESSAGES: dict[str, dict[str, str]] = {
 
 
 class Raw(str):
-    """An already escaped fragment: t() inserts it as is."""
+    pass
 
 
 def esc(value) -> str:
@@ -161,21 +161,29 @@ def t(lang: str | None, key: str, **kw) -> str:
     return tpl.format(**{k: esc(v) if isinstance(v, str) and not isinstance(v, Raw) else v for k, v in kw.items()})
 
 
-CARD_MAX = 4096  # Telegram message limit in UTF-16 units, counted on the escaped text
-_ERR_CODES = ("download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "transcribe_timeout",
-              "llm_error", "queue_unavailable", "internal_error", "timeout")  # every code the worker and API write to error_reason
+# Telegram limits a message to 4096 UTF-16 units, counted here on the escaped text.
+CARD_MAX = 4096
+# Keep this in step with every code the worker and the API write to error_reason.
+ERR_CODES = ("download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "transcribe_timeout",
+             "llm_error", "queue_unavailable", "internal_error", "timeout")
 
 
 def tg_len(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
-def _cut(text: str, n: int) -> str:
-    return text if len(text) <= n else text[: max(n - 1, 1)].rstrip() + "…"
+def cut(text: str, n: int, *, collapse: bool = False, rstrip: bool = True) -> str:
+    """Return text shortened to n characters with an ellipsis; collapse first joins all whitespace into spaces."""
+    if collapse:
+        text = " ".join(text.split())
+    if len(text) <= n:
+        return text
+    head = text[: max(n - 1, 1)]
+    return (head.rstrip() if rstrip else head) + "…"
 
 
 def plural(n: int, forms: str) -> str:
-    """'запись|записи|записей' -> the Russian form for n."""
+    """Return the Russian plural form for n from a 'one|few|many' string."""
     one, few, many = forms.split("|")
     n10, n100 = n % 10, n % 100
     return one if n10 == 1 and n100 != 11 else few if 2 <= n10 <= 4 and not 12 <= n100 <= 14 else many
@@ -185,16 +193,16 @@ def hashtag(name: str) -> str:
     return "#" + "_".join(name.split())
 
 
+# Cut fields before escaping, so that a cut never lands inside an HTML entity.
 def _card(lang: str | None, v: dict, div: int, lead: str | None) -> str:
-    """Fields are cut before escaping (never inside an entity); div shrinks every limit."""
     n = lambda base: max(base // div, 2)  # noqa: E731
     title, vid = v.get("title"), v["id"]
     ok = v.get("status") == "done"
     lines = [lead] if lead else []
-    lines.append(t(lang, "card_head", id=vid, title=_cut(title, n(200))) if title else t(lang, "card_head_notitle", id=vid))
+    lines.append(t(lang, "card_head", id=vid, title=cut(title, n(200))) if title else t(lang, "card_head_notitle", id=vid))
     meta = []
     if v.get("author"):
-        meta.append(_cut(v["author"], n(100)))
+        meta.append(cut(v["author"], n(100)))
     if v.get("duration_sec") is not None:
         meta.append(f"{v['duration_sec'] // 60}:{v['duration_sec'] % 60:02d}")
     if v.get("edited_by_user"):
@@ -205,19 +213,19 @@ def _card(lang: str | None, v: dict, div: int, lead: str | None) -> str:
         if v.get("error_reason") == "no_speech":
             lines.append(t(lang, "card_no_speech" if v.get("ai_summary") else "card_no_speech_empty"))
         if v.get("ai_summary"):
-            lines.append(f"<blockquote>{esc(_cut(v['ai_summary'], n(1500)))}</blockquote>")
+            lines.append(f"<blockquote>{esc(cut(v['ai_summary'], n(1500)))}</blockquote>")
     elif v.get("status") in ("pending", "processing"):
         lines.append(t(lang, "card_in_progress"))
     else:
-        code = v.get("error_reason") if v.get("error_reason") in _ERR_CODES else "unknown"
+        code = v.get("error_reason") if v.get("error_reason") in ERR_CODES else "unknown"
         lines.append(t(lang, "card_meta_error", reason=Raw(t(lang, f"card_err_{code}"))))
-    tags = [_cut(x, n(32)) for x in (v.get("ai_tags") or []) + (v.get("user_tags") or [])][:10]
+    tags = [cut(x, n(32)) for x in (v.get("ai_tags") or []) + (v.get("user_tags") or [])][:10]
     if tags:
         lines.append(t(lang, "card_tags", tags=Raw(" ".join(esc(hashtag(x)) for x in tags))))
     if ok and v.get("transcript"):
-        lines.append(f"<blockquote expandable>{t(lang, 'card_transcript')}\n{esc(_cut(v['transcript'], n(2000)))}</blockquote>")
+        lines.append(f"<blockquote expandable>{t(lang, 'card_transcript')}\n{esc(cut(v['transcript'], n(2000)))}</blockquote>")
     if v.get("user_note"):
-        lines.append(t(lang, "card_note", note=_cut(v["user_note"], n(500))))
+        lines.append(t(lang, "card_note", note=cut(v["user_note"], n(500))))
     return "\n".join(lines)
 
 

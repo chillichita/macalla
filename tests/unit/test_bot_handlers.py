@@ -1,9 +1,10 @@
-"""Step 1.5-A: app.bot.handlers (A1-A12) with fake aiogram messages and a fake ApiClient. No Telegram, no network."""
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+
+from conftest import FakeStore
 
 ALLOWED = 111
 STRANGER = 999
@@ -15,6 +16,8 @@ def _allowed(monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "allowed_user_ids", [ALLOWED])
+    # These tests cover the per-link path; test_bot_ux covers batches.
+    monkeypatch.setattr(settings, "bot_batch_threshold", 100)
 
 
 def make_message(text="", *, user_id=ALLOWED, chat_type="private", entities=None):
@@ -29,7 +32,7 @@ def make_message(text="", *, user_id=ALLOWED, chat_type="private", entities=None
 
 
 def make_api(results=None):
-    """post_link returns {"id": n} dicts by default; results (list of dict|Exception) overrides per call."""
+    """Return a fake API whose post_link replays results (dicts or exceptions) or returns new links."""
     api = SimpleNamespace()
     queue = list(results) if results is not None else None
     counter = {"n": 0}
@@ -61,7 +64,7 @@ def api_error(code, status=422, retry_after=None):
 def run_text(message, api):
     from app.bot.handlers import on_text
 
-    asyncio.run(on_text(message, api))
+    asyncio.run(on_text(message, api, SimpleNamespace(), FakeStore()))
 
 
 def sent(message) -> list[str]:
@@ -74,9 +77,6 @@ def assert_silent(message, api):
     assert message.reply.await_count == 0
     assert api.post_link.await_count == 0
     assert api.request.await_count == 0
-
-
-# --- is_allowed / whitelist (A1-A3) ---
 
 
 def test_is_allowed_listed_private_user_true():
@@ -152,9 +152,6 @@ def test_on_help_stranger_is_silent():
     assert msg.answer.await_count == 0 and msg.reply.await_count == 0
 
 
-# --- link intake (A4-A9) ---
-
-
 def test_on_text_three_links_posted_in_order_with_sender_id_and_one_reply():
     urls = [TT + "a", TT + "b", TT + "c"]
     msg, api = make_message("\n".join(urls)), make_api([link_result(41), link_result(42), link_result(43)])
@@ -163,7 +160,7 @@ def test_on_text_three_links_posted_in_order_with_sender_id_and_one_reply():
 
     assert [(c.args[0], c.args[1]) for c in api.post_link.await_args_list] == [(ALLOWED, u) for u in urls]
     out = sent(msg)
-    assert len(out) == 3  # one message per link: each becomes its own card later
+    assert len(out) == 3
     assert all(str(i) in o for i, o in zip((41, 42, 43), out))
 
 
@@ -202,7 +199,7 @@ def test_on_text_more_than_10_links_only_10_sent_and_reply_notes_dropped():
 
     assert api12.post_link.await_count == 10
     assert api10.post_link.await_count == 10
-    assert len(sent(many)) == len(sent(exact)) + 1  # the extra remark about discarded links
+    assert len(sent(many)) == len(sent(exact)) + 1
     assert f"{TT}10" not in "".join(sent(many)) and f"{TT}11" not in "".join(sent(many))
 
 
@@ -263,7 +260,8 @@ def test_on_text_link_results_give_distinct_texts():
         texts[name] = sent(msg)[0]
 
     assert all("5" in t for t in texts.values())
-    assert len(set(texts.values())) >= 5  # pending and processing may share one text ("already in progress")
+    # Pending and processing may share one text.
+    assert len(set(texts.values())) >= 5
     assert texts["new"] != texts["done"] != texts["requeued"]
     assert texts["error"] not in (texts["new"], texts["done"], texts["requeued"])
 
@@ -295,9 +293,6 @@ def test_router_is_aiogram_router():
     from app.bot.handlers import router
 
     assert isinstance(router, Router)
-
-
-# --- errors (A10-A12) ---
 
 
 def test_on_text_rate_limit_on_second_link_stops_third_and_reports_wait_and_first_result():
