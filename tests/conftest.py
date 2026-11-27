@@ -4,6 +4,8 @@ from pathlib import Path
 
 # app.api.main refuses to import without an API key.
 os.environ.setdefault("API_KEY", "test")
+# A new connection to Docker Desktop on Windows can stall until the connect timeout, 130 s by default in psycopg.
+os.environ.setdefault("PGCONNECT_TIMEOUT", "2")
 
 import pytest
 import yaml
