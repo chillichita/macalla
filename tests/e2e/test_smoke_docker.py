@@ -1,6 +1,4 @@
-"""Live checks: need Docker Desktop. Run: python -m pytest -m docker
-Never calls `docker compose config` / `exec env` (they would print secrets).
-The bot is excluded from 'running' checks: it restart-loops until step 1.5."""
+# Never call `docker compose config` or `exec env` here, because they print secrets.
 import json
 import subprocess
 import time
@@ -26,8 +24,8 @@ def dc(*args, files=("docker-compose.yml",), check=True):
 def stack():
     if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
         pytest.skip("Docker daemon not running")
-    dc("build")  # DW1: build succeeds
-    dc("up", "-d", "--wait", *CORE)  # DW1: up succeeds
+    dc("build")
+    dc("up", "-d", "--wait", *CORE)
     yield
     dc("stop")
 
@@ -69,7 +67,7 @@ def published(files):
 @pytest.fixture
 def restore_base():
     yield
-    dc("up", "-d", "--wait", *CORE, files=BASE)  # leave the stack in its base state
+    dc("up", "-d", "--wait", *CORE, files=BASE)
 
 
 def test_base_stack_publishes_only_api_on_loopback(restore_base):
@@ -81,6 +79,7 @@ def test_base_stack_publishes_only_api_on_loopback(restore_base):
 def test_dev_override_publishes_data_stores_on_loopback_only(restore_base):
     pub = published(DEV)
     for s in ("postgres", "redis"):
-        assert pub[s], f"{s} should be published in dev"  # positive check: fails if nothing is published
+        # This positive check fails if nothing is published at all.
+        assert pub[s], f"{s} should be published in dev"
     for s, ports in pub.items():
         assert all(ip == "127.0.0.1" for ip, _ in ports), f"{s} exposed beyond loopback: {ports}"

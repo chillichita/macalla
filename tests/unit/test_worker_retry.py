@@ -1,4 +1,3 @@
-"""Step 1.4-B without DB/docker: enqueue policy, transcribe timeout, PipelineError.transient, pacing, video lock, run(pace=)."""
 import math
 import sys
 import threading
@@ -11,7 +10,7 @@ import pytest
 from redis.lock import Lock
 
 from redis_support import FakeLockRedis
-from unit.test_worker_pipeline import URL, env  # noqa: F401  (env fixture is reused for run(pace=))
+from unit.test_worker_pipeline import URL, env  # noqa: F401
 
 PACE_KEY = "macalla:pace"
 
@@ -22,9 +21,6 @@ def rd(monkeypatch):
     for attr in ("lua_release", "lua_extend", "lua_reacquire"):
         monkeypatch.setattr(Lock, attr, None)
     return FakeLockRedis()
-
-
-# ---------------------------------------------------------------- B1
 
 
 def test_job_constant_is_process_video_dotted_path():
@@ -52,9 +48,6 @@ def test_enqueue_video_passes_timeout_and_retry_policy():
     assert kw["retry"].max == 3 and kw["retry"].intervals == [30, 120, 480]
 
 
-# ---------------------------------------------------------------- B3
-
-
 def _fake_whisper(monkeypatch, model_cls):
     fw = types.ModuleType("faster_whisper")
     fw.WhisperModel = model_cls
@@ -74,7 +67,8 @@ def test_transcribe_hanging_whisper_raises_transcribe_failed_after_timeout(monke
             pass
 
         def transcribe(self, *a, **kw):
-            release.wait(30)  # released in finally so the daemon thread does not outlive the test
+            # The event is set in finally, so that the daemon thread does not outlive the test.
+            release.wait(30)
             return iter([]), SimpleNamespace(language="ru")
 
     p = _fake_whisper(monkeypatch, Hang)
@@ -105,7 +99,8 @@ def test_transcribe_timeout_grows_with_duration(monkeypatch):
 
     with pytest.raises(p.PipelineError):
         p.transcribe(Path("audio.wav"))
-    text, _ = p.transcribe(Path("audio.wav"), duration=2)  # limit = max(0.1, 4)
+    # The limit is max(0.1, 4) seconds.
+    text, _ = p.transcribe(Path("audio.wav"), duration=2)
 
     assert text
 
@@ -126,9 +121,6 @@ def test_transcribe_fast_whisper_returns_text_and_language(monkeypatch):
     assert "Привет, это тестовая речь" in text and lang == "ru"
 
 
-# ---------------------------------------------------------------- B4
-
-
 @pytest.mark.parametrize("code", ["download_failed", "transcribe_failed", "llm_error"])
 def test_pipeline_error_transient_for_temporary_codes(code):
     from app.worker.pipeline import PipelineError
@@ -141,9 +133,6 @@ def test_pipeline_error_not_transient_for_permanent_codes(code):
     from app.worker.pipeline import PipelineError
 
     assert PipelineError(code).transient is False
-
-
-# ---------------------------------------------------------------- B5
 
 
 def test_pace_download_free_key_does_not_sleep_and_sets_key_with_ceil_ttl(rd):
@@ -186,7 +175,7 @@ def test_pace_download_busy_key_sleeps_in_steps_until_released(rd):
     pace_download(rd, sleep=sleep, uniform=lambda a, b: 3)
 
     assert len(sleeps) == 3 and all(0 < s <= 1 for s in sleeps)
-    assert PACE_KEY in rd.data  # taken by this call after the wait
+    assert PACE_KEY in rd.data
 
 
 def test_pace_download_busy_key_gives_up_after_delay_max_plus_5(rd, monkeypatch):
@@ -222,9 +211,6 @@ def test_pace_download_two_calls_sharing_redis_do_not_start_together(rd):
     assert len(second) >= 1
 
 
-# ---------------------------------------------------------------- B6
-
-
 def test_video_lock_name_contains_user_id_and_url_hash(rd):
     from app.worker.infra import video_lock
 
@@ -236,7 +222,7 @@ def test_video_lock_has_short_ttl_and_is_non_blocking(rd):
 
     lock = video_lock(rd, 7, "abc123")
 
-    assert lock.timeout == 60  # a killed process frees the video within a minute
+    assert lock.timeout == 60
     assert lock.blocking is False
 
 
@@ -278,9 +264,6 @@ def test_video_lock_release_frees_the_key(rd):
     assert video_lock(rd, 7, "h").acquire() is True
 
 
-# ---------------------------------------------------------------- B7
-
-
 def test_run_calls_pace_before_fetch_info(env):  # noqa: F811
     seen = []
 
@@ -310,9 +293,6 @@ def test_run_pace_error_propagates_before_any_subprocess(env):  # noqa: F811
         env.run(pace=boom)
 
     assert env.calls == []
-
-
-# ---------------------------------------------------------------- B9
 
 
 def test_worker_cmd_runs_rq_worker_with_scheduler():

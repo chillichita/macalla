@@ -1,4 +1,3 @@
-"""Step 1.3 POST /api/links against a throwaway Postgres (A4, A6-A15). Resolver, queue and Redis are fakes."""
 import hashlib
 
 import pytest
@@ -16,8 +15,6 @@ def err(r):
 def retry_count(api, vid):
     return api.sql("select retry_count from videos where id=:i", i=vid)[0][0]
 
-
-# --- A10 -----------------------------------------------------------------------------------------
 
 def test_new_link_returns_201_pending_row_and_one_job(api):
     r = api.post_link(FULL)
@@ -58,8 +55,6 @@ def test_missing_url_field_is_422_and_creates_nothing(api):
     assert api.post_link(body={}).status_code == 422
     assert api.count("videos") == 0
 
-
-# --- A6 ------------------------------------------------------------------------------------------
 
 def test_short_link_after_full_link_is_duplicate_with_same_id(api):
     first = api.post_link(FULL).json()
@@ -105,8 +100,6 @@ def test_full_link_does_not_call_resolver(api):
     assert api.resolver.calls == []
 
 
-# --- A7 (via HTTP) -------------------------------------------------------------------------------
-
 @pytest.mark.parametrize("url", [
     "ftp://www.tiktok.com/@a/video/1",
     "javascript:alert(1)",
@@ -125,8 +118,6 @@ def test_invalid_url_is_422_and_creates_nothing(api, url):
     assert r.status_code == 422 and err(r)["code"] in {"invalid_url", "host_not_allowed"}
     assert api.count("videos") == 0 and api.queue.jobs == []
 
-
-# --- A8 / A9 -------------------------------------------------------------------------------------
 
 def test_short_link_resolving_to_foreign_host_is_422_host_not_allowed(api):
     api.resolver.mapping[SHORT] = "https://evil.example/@a/video/1"
@@ -156,8 +147,6 @@ def test_short_link_resolving_to_non_video_is_422_and_creates_nothing(api, final
     assert api.count("videos") == 0
 
 
-# --- A11 -----------------------------------------------------------------------------------------
-
 @pytest.mark.parametrize("status", ["pending", "processing", "done"])
 def test_repeat_link_in_non_error_status_is_duplicate_not_requeued(api, status):
     first = api.post_link(FULL).json()
@@ -167,10 +156,8 @@ def test_repeat_link_in_non_error_status_is_duplicate_not_requeued(api, status):
     assert r.status_code == 200 and body["id"] == first["id"]
     assert body["duplicate"] is True and body["requeued"] is False and body["status"] == status
     assert api.count("videos") == 1
-    assert api.queue.video_ids() == [first["id"]]  # only the original job
+    assert api.queue.video_ids() == [first["id"]]
 
-
-# --- A12 -----------------------------------------------------------------------------------------
 
 def test_repeat_link_in_error_status_requeues_and_clears_error(api):
     first = api.post_link(FULL).json()
@@ -190,8 +177,6 @@ def test_repeat_short_link_in_error_status_requeues(api):
     assert api.post_link(SHORT).json()["requeued"] is True
 
 
-# --- A13 -----------------------------------------------------------------------------------------
-
 def test_same_link_from_two_users_creates_two_rows_and_two_jobs(api):
     a = api.post_link(FULL, tg=TG_A)
     b = api.post_link(FULL, tg=TG_B)
@@ -199,8 +184,6 @@ def test_same_link_from_two_users_creates_two_rows_and_two_jobs(api):
     assert a.json()["id"] != b.json()["id"] and b.json()["duplicate"] is False
     assert api.count("videos") == 2 and len(api.queue.jobs) == 2
 
-
-# --- A14 -----------------------------------------------------------------------------------------
 
 def test_eleventh_link_within_a_minute_is_429_with_retry_after(api):
     for i in range(10):
@@ -241,8 +224,6 @@ def test_unauthenticated_requests_do_not_consume_user_limit(api):
         api.post_link(FULL, key="wrong")
     assert api.post_link(FULL).status_code == 201
 
-
-# --- A15 -----------------------------------------------------------------------------------------
 
 def test_enqueue_failure_is_503_and_marks_row_error_queue_unavailable(api):
     api.queue.fail = True
@@ -288,4 +269,5 @@ def test_enqueue_failure_leaves_row_already_taken_by_worker(api, repeat):
     assert api.post_link(FULL).status_code == 503
     vid = api.queue.video_ids()[-1]
     assert api.video_row(vid)[:2] == ("processing", None)
-    assert retry_count(api, vid) == int(repeat)  # the job is running, so the retry stays spent
+    # The job is running, so the retry stays spent.
+    assert retry_count(api, vid) == int(repeat)

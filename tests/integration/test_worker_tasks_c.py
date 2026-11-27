@@ -1,10 +1,8 @@
-"""Step 1.4-C events published by process_video and the '5 links, one broken' acceptance, against a real Postgres.
-run, get_current_job and Redis are fakes (FakeStreamRedis records xadd)."""
 import pytest
 from redis.lock import Lock
 
 from redis_support import FakeStreamRedis
-from integration.test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401  (db is a fixture)
+from integration.test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401
 from integration.test_worker_tasks_b import go, lock_for, start
 
 
@@ -22,9 +20,6 @@ def rd(monkeypatch):
 
 def events(rd):
     return [f for _, f, _ in rd.xadds]
-
-
-# ---------------------------------------------------------------- E1-E3
 
 
 def test_process_video_success_publishes_one_done_event(db, rd, monkeypatch):
@@ -87,9 +82,6 @@ def test_process_video_permanent_error_with_retries_left_publishes_error_event(d
     assert (e["status"], e["error_reason"]) == ("error", "too_long")
 
 
-# ---------------------------------------------------------------- E4
-
-
 def test_process_video_transient_error_with_retries_left_publishes_nothing(db, rd, monkeypatch):
     from app.worker.pipeline import PipelineError
 
@@ -100,9 +92,6 @@ def test_process_video_transient_error_with_retries_left_publishes_nothing(db, r
         go(vid)
 
     assert rd.xadds == []
-
-
-# ---------------------------------------------------------------- E5
 
 
 def test_process_video_lock_held_publishes_nothing(db, rd, monkeypatch):
@@ -133,9 +122,6 @@ def test_process_video_duplicate_job_for_finished_row_publishes_nothing(db, rd, 
     assert fake.calls == [] and rd.xadds == []
 
 
-# ---------------------------------------------------------------- E6
-
-
 def test_process_video_xadd_failure_does_not_raise_and_status_is_saved(db, rd, monkeypatch):
     import redis.exceptions
 
@@ -158,13 +144,11 @@ def test_process_video_xadd_failure_still_releases_lock(db, rd, monkeypatch):
     assert lock_for(rd, db, vid).acquire() is True
 
 
-# ---------------------------------------------------------------- E7
-
-
 def test_process_video_event_is_published_after_commit(db, rd, monkeypatch):
     vid = db.video()
     seen = []
-    rd.before_xadd = lambda: seen.append(db.row(vid)["status"])  # separate connection: sees only committed data
+    # db.row uses a separate connection, so it sees only committed data.
+    rd.before_xadd = lambda: seen.append(db.row(vid)["status"])
     start(monkeypatch, result(), retries_left=2)
 
     go(vid)
@@ -183,9 +167,6 @@ def test_process_video_error_event_is_published_after_commit(db, rd, monkeypatch
     go(vid)
 
     assert seen == [("error", "download_failed")]
-
-
-# ---------------------------------------------------------------- ACC
 
 
 def test_five_links_one_broken_four_done_one_error_five_events_locks_released(db, rd, monkeypatch):

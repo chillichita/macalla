@@ -1,5 +1,3 @@
-"""Helpers for step 1.3 API tests: fakes for Redis/RQ/resolver and a small sync facade over the ASGI app.
-Dependencies are replaced through app.dependency_overrides (get_resolver, get_queue, get_redis, get_session)."""
 import asyncio
 import hashlib
 import itertools
@@ -23,9 +21,8 @@ def vid_url(n: int, user: str = "alice") -> str:
     return f"https://www.tiktok.com/@{user}/video/{7300000000000000000 + n + 100}"
 
 
+# This int can also be awaited, so that the fake serves sync and asyncio Redis clients.
 class Both(int):
-    """int that can also be awaited, so the fake works for sync and asyncio redis clients."""
-
     def __await__(self):
         async def _():
             return self
@@ -33,9 +30,8 @@ class Both(int):
         return _().__await__()
 
 
+# The window suffix of a key is ignored, so that a minute rollover cannot make tests flaky.
 class FakeRedis:
-    """Supports only incr/expire/ttl. The window suffix (last ':' segment of the key) is ignored so a minute rollover cannot flake."""
-
     def __init__(self):
         self.counts: dict[str, int] = {}
         self.down = False
@@ -62,10 +58,8 @@ class FakeRedis:
         return sum(self.counts.values())
 
 
+# fail makes enqueue raise; fail_after_write records the job, runs the callback and then raises.
 class FakeQueue:
-    """Records enqueue(func, *args, **kwargs); `fail` makes it raise like an unreachable Redis.
-    `fail_after_write`: the job is recorded, the callback (a worker taking it) runs, then the reply is lost."""
-
     def __init__(self):
         self.jobs: list[tuple] = []
         self.fail = False
@@ -85,8 +79,6 @@ class FakeQueue:
 
 
 class FakeResolver:
-    """Replaces resolve_short_link: maps short url -> final url, or raises the configured exception."""
-
     def __init__(self):
         self.mapping: dict[str, object] = {}
         self.calls: list[str] = []
@@ -117,13 +109,13 @@ class Api:
         ov[deps.get_session] = self._session
 
     async def _session(self):
-        if self._sm is None:  # no-DB tests: a rejected request must never reach the database
+        # A request rejected in a test without a database must never reach it.
+        if self._sm is None:
             yield SimpleNamespace()
             return
         async with self._sm() as s:
             yield s
 
-    # --- HTTP -------------------------------------------------------------
     @staticmethod
     def _headers(tg, key, headers):
         h = {}
@@ -150,7 +142,7 @@ class Api:
         return asyncio.run(go())
 
     def gather(self, specs):
-        """specs: list of (method, path, kwargs) sent concurrently over one client; kwargs may hold tg/key/json/params."""
+        """Send (method, path, kwargs) specs concurrently over one client; kwargs may hold tg, key, json and params."""
 
         async def go():
             async with self._client() as c:
@@ -166,7 +158,6 @@ class Api:
     def post_link(self, url=FULL, *, body=_NO_BODY, **kw):
         return self.request("POST", "/api/links", json={"url": url} if body is _NO_BODY else body, **kw)
 
-    # --- DB ---------------------------------------------------------------
     def sql(self, q, **p):
         with self.sync.begin() as c:
             r = c.execute(text(q), p)
@@ -195,7 +186,7 @@ class Api:
         )
 
     def link_rows(self, video_id):
-        """[(name, origin, removed)] sorted by name."""
+        """Return (name, origin, removed) rows sorted by name."""
         return [
             tuple(r)
             for r in self.sql(
@@ -206,7 +197,7 @@ class Api:
         ]
 
     def video_row(self, video_id):
-        """(status, error_reason, user_note, ai_summary, edited_by_user, url) or None."""
+        """Return (status, error_reason, user_note, ai_summary, edited_by_user, url), or None."""
         r = self.sql(
             "select status, error_reason, user_note, ai_summary, edited_by_user, url from videos where id=:v", v=video_id
         )

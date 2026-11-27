@@ -1,11 +1,9 @@
-"""Step 1.3 live checks (A29): migration 0002 adds video_tags.removed. Needs Postgres; uses a throwaway database.
-Fixtures dburl/cfg/engine/s are reused from test_db_migration (each module gets its own throwaway database)."""
 import pytest
 from alembic import command
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from integration.test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401  (fixtures)
+from integration.test_db_migration import cfg, dburl, engine, hsh, s, user  # noqa: F401
 from app.db.models import Video
 
 
@@ -43,7 +41,7 @@ def test_removed_null_is_rejected(s):
 
 
 def test_downgrade_to_0001_drops_removed_and_upgrade_restores_it(cfg, engine):
-    # explicit revision: "-1" now lands on 0002 (head is 0003 since step 1.5-B)
+    # Use an explicit revision, because "-1" depends on the current head.
     try:
         command.downgrade(cfg, "0001")
         assert removed_column(engine) is None

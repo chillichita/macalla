@@ -8,7 +8,8 @@ def make(monkeypatch, **env):
         monkeypatch.delenv(k, raising=False)
     for k, v in env.items():
         monkeypatch.setenv(k, v)
-    return Settings(_env_file=None)  # never read the real .env
+    # Never read the real .env.
+    return Settings(_env_file=None)
 
 
 def test_api_refuses_to_start_without_api_key(monkeypatch):
@@ -20,7 +21,8 @@ def test_api_refuses_to_start_without_api_key(monkeypatch):
     with pytest.raises(RuntimeError, match="API_KEY"):
         importlib.reload(main)
     monkeypatch.undo()
-    importlib.reload(main)  # leave the module in a good state
+    # Reload once more to leave the module in a good state.
+    importlib.reload(main)
 
 
 def test_allowed_user_ids_default_denies_everyone(monkeypatch):

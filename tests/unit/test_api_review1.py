@@ -1,4 +1,3 @@
-"""Step 1.3, review 1 fixes (local/work/steps/1.3/fixes.md): hostile input, schema limits, auth throttle."""
 import http.client
 import urllib.request
 
@@ -9,9 +8,6 @@ from api_support import FULL, SHORT, VIDEO_ID
 from app.api import deps, urls
 from app.api.errors import ApiError
 from app.shared.schemas import LinkCreate, NotePatch, TagsPatch
-
-# --- static: URL hardening (F1, F5, D3) -----------------------------------------------------------
-
 
 def no_net(url):
     raise AssertionError("resolver must not be called")
@@ -26,7 +22,7 @@ def no_net(url):
     "https://www.tiktok.com/@alice/video/0123",
     "https://www.tiktok.com/@a%00b/video/1",
     "https://www.tiktok.com/@" + "a" * 65 + "/video/1",
-    "http://vm.tiktok.com/ZM1/",  # D3: short hosts only over https
+    "http://vm.tiktok.com/ZM1/",
     "http://vt.tiktok.com/ZT1/",
 ])
 def test_validate_and_hash_rejects_hostile_or_ambiguous_url(raw):
@@ -99,8 +95,6 @@ def test_resolver_opener_ignores_proxy_from_environment(monkeypatch):
     assert proxy and proxy[0].proxies == {}
 
 
-# --- static: schema limits (F1, F4) ---------------------------------------------------------------
-
 def test_note_with_nul_is_rejected():
     with pytest.raises(ValidationError):
         NotePatch(note="a\x00b")
@@ -120,8 +114,6 @@ def test_link_url_body_is_bounded_but_leaves_the_2048_rule_to_validate_and_hash(
         LinkCreate(url="x" * 8193)
 
 
-# --- static: auth (F7, D5) ------------------------------------------------------------------------
-
 @pytest.mark.parametrize("tg", ["+111", " 111", "1_11", "0"])
 def test_telegram_id_must_be_plain_ascii_digits(api_nodb, tg):
     assert api_nodb.request("GET", "/api/videos", tg=tg).status_code == 400
@@ -138,13 +130,15 @@ def test_docs_and_openapi_are_closed_by_default(api_nodb):
 
 
 def test_failed_keys_from_one_ip_end_in_429_even_for_the_right_key(api_nodb, monkeypatch):
-    monkeypatch.setattr(deps.settings, "auth_fail_limit", 10)  # the real default; conftest raises it for other tests
+    # Restore the real limit, which conftest raises for other tests.
+    monkeypatch.setattr(deps.settings, "auth_fail_limit", 10)
     deps._FAILS.clear()
     try:
         assert [api_nodb.request("GET", "/api/videos", key="wrong").status_code for _ in range(10)] == [401] * 10
         r = api_nodb.request("GET", "/api/videos", key="wrong")
         assert r.status_code == 429 and r.json()["detail"]["code"] == "rate_limited" and "retry-after" in r.headers
-        assert api_nodb.request("GET", "/api/videos").status_code != 200  # locked: the right key is refused too
+        # Once locked, even the right key is refused.
+        assert api_nodb.request("GET", "/api/videos").status_code != 200
     finally:
         deps._FAILS.clear()
 

@@ -1,4 +1,3 @@
-"""Step 1.5-A: app.bot.links (A5, A7 classification, A6 constant)."""
 from types import SimpleNamespace
 
 import pytest
@@ -112,15 +111,14 @@ def test_unsupported_hosts_constant_matches_plan():
     assert set(UNSUPPORTED_HOSTS) == {"youtube.com", "youtu.be", "instagram.com", "instagr.am"}
 
 
-# --- bare links, TikTok Lite promo, captions ---------------------------------------------------
-
-
 @pytest.mark.parametrize("text,expected", [
     ("vm.tiktok.com/ZMabc/", ["https://vm.tiktok.com/ZMabc/"]),
     ("смотри www.tiktok.com/@a/video/1, круто", ["https://www.tiktok.com/@a/video/1"]),
     ("youtu.be/abc", ["https://youtu.be/abc"]),
-    ("https://www.tiktok.com/@a/video/1", ["https://www.tiktok.com/@a/video/1"]),  # not found twice
-    ("зайди на tiktok.com или user@tiktok.com/x", []),  # a bare host without a path, an address
+    # A full link must not be found twice.
+    ("https://www.tiktok.com/@a/video/1", ["https://www.tiktok.com/@a/video/1"]),
+    # A bare host without a path and an address are not links.
+    ("зайди на tiktok.com или user@tiktok.com/x", []),
 ])
 def test_bare_links(text, expected):
     from app.bot.links import extract_links

@@ -37,7 +37,7 @@ def test_playwright_only_in_worker_image():
 @pytest.mark.parametrize("kind", KINDS)
 def test_dependencies_are_pinned_via_constraints(kind):
     assert f"-c requirements/constraints.txt -r requirements/{kind}.txt" in read(f"Dockerfile.{kind}")
-    assert "requirements/constraints.txt" in read(f"Dockerfile.{kind}").split("pip install")[0]  # copied before use
+    assert "requirements/constraints.txt" in read(f"Dockerfile.{kind}").split("pip install")[0]
 
 
 def test_constraints_cover_every_requirement():

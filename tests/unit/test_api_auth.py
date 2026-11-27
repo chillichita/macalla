@@ -1,5 +1,3 @@
-"""Step 1.3: authentication, user identification, openapi (A1-A5, A26). No database: a rejected request
-must never touch it."""
 import re
 
 import pytest
@@ -21,8 +19,6 @@ ids = [f"{m} {p}" for m, p, _ in ENDPOINTS]
 def code(r):
     return r.json()["detail"]["code"]
 
-
-# --- A1 -----------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("method,path,kw", ENDPOINTS, ids=ids)
 def test_endpoint_without_api_key_is_401_unauthorized(api_nodb, method, path, kw):
@@ -49,8 +45,6 @@ def test_api_key_check_runs_before_telegram_id_check(api_nodb):
     r = api_nodb.request("GET", "/api/videos", key="wrong", tg="not-a-number")
     assert r.status_code == 401
 
-
-# --- A2 (no DB needed: rejection happens before any user row is touched) ----------------------
 
 @pytest.mark.parametrize("tg", ["abc", "0", "-5", "1.5"])
 def test_telegram_id_invalid_is_400_bad_telegram_id(api_nodb, tg):
@@ -87,8 +81,6 @@ def test_unauthenticated_post_link_does_not_spend_rate_limit(api_nodb, key):
     assert api_nodb.redis.total() == 0
 
 
-# --- A5 / A26 ------------------------------------------------------------------------------------
-
 def test_health_needs_no_headers(api_nodb):
     r = api_nodb.request("GET", "/health", tg=None, key=None)
     assert r.status_code == 200
@@ -104,7 +96,7 @@ def test_openapi_lists_all_endpoints_with_methods(api_nodb):
         "/api/videos/{video_id}/note": {"patch"},
         "/api/videos/{video_id}/retry": {"post"},
     }
-    # the path parameter name is not fixed by the plan: normalise it before comparing
+    # Normalise the path parameter name, which is not part of the contract.
     norm = {re.sub(r"\{[^}]+\}", "{video_id}", p): set(ops) for p, ops in paths.items()}
     for p, methods in expected.items():
         assert methods <= norm.get(p, set()), f"{p}: {norm.get(p)}"

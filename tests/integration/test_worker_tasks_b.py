@@ -1,5 +1,3 @@
-"""Step 1.4-B process_video (retry branch, lock, pacing) and enqueue policy in the API, against a real Postgres.
-pipeline.run, get_redis and get_current_job are replaced on app.worker.tasks; Redis is an in-memory fake."""
 import threading
 from types import SimpleNamespace
 
@@ -8,8 +6,8 @@ import redis.exceptions
 from redis.lock import Lock
 
 from redis_support import FakeLockRedis
-from unit.test_worker_pipeline import env, tool_block  # noqa: F401  (env is a fixture: real pipeline.run on fakes)
-from integration.test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401  (db is a fixture)
+from unit.test_worker_pipeline import env, tool_block  # noqa: F401
+from integration.test_worker_tasks import TG_A, TG_B, Db, db, result  # noqa: F401
 
 TRANSIENT = ["download_failed", "transcribe_failed", "llm_error"]
 PERMANENT = ["too_long", "too_large", "audio_failed", "internal_error"]
@@ -42,7 +40,7 @@ def rd(monkeypatch):
 
 
 def start(monkeypatch, outcome, retries_left=None, **kw):
-    """retries_left=None -> no RQ context (get_current_job() is None)."""
+    """Install a fake run and job; retries_left=None means there is no RQ context."""
     from app.worker import tasks
 
     fake = FakeRun(outcome, **kw)
@@ -67,9 +65,6 @@ def lock_for(rd, db, vid):
     from app.worker.infra import video_lock
 
     return video_lock(rd, *owner_hash(db, vid))
-
-
-# ---------------------------------------------------------------- W1
 
 
 @pytest.mark.parametrize("code", TRANSIENT)
@@ -99,9 +94,6 @@ def test_process_video_llm_error_with_retries_left_keeps_saved_transcript(db, rd
     assert row["status"] == "processing" and row["transcript"] == "Привет мир, это транскрипт"
 
 
-# ---------------------------------------------------------------- W2
-
-
 @pytest.mark.parametrize("code", TRANSIENT)
 def test_process_video_transient_error_on_last_retry_sets_error_without_exception(db, rd, monkeypatch, code):
     from app.worker.pipeline import PipelineError
@@ -128,9 +120,6 @@ def test_process_video_transient_error_without_rq_context_is_final(db, rd, monke
     assert (row["status"], row["error_reason"]) == ("error", code)
 
 
-# ---------------------------------------------------------------- W3
-
-
 @pytest.mark.parametrize("code", PERMANENT)
 def test_process_video_permanent_error_fails_at_once_even_with_retries_left(db, rd, monkeypatch, code):
     from app.worker.pipeline import PipelineError
@@ -154,9 +143,6 @@ def test_process_video_job_timeout_is_final_with_its_own_code(db, rd, monkeypatc
 
     row = db.row(vid)
     assert (row["status"], row["error_reason"]) == ("error", "timeout")
-
-
-# ---------------------------------------------------------------- W4
 
 
 def test_process_video_lock_held_with_retries_left_raises_so_rq_tries_again(db, rd, monkeypatch):
@@ -252,8 +238,9 @@ def test_process_video_renews_lock_while_working_and_stops_after(db, rd, monkeyp
     def spy(lock):
         threads.append(threading.current_thread())
         if len(threads) == 1:
-            raise redis.exceptions.ConnectionError("blip")  # one failed renewal must not end the heartbeat
-        real(lock)  # raises if this thread cannot see the token
+            raise redis.exceptions.ConnectionError("blip")
+        # reacquire raises if this thread cannot see the lock token.
+        real(lock)
         renewed.set()
 
     def run(url, existing_tags, on_transcript=None, pace=None):
@@ -281,14 +268,11 @@ def test_process_video_summary_of_5000_chars_is_done_and_cut_to_2000(db, rd, env
     env.llm_content = [tool_block("x" * 5000)]
     vid = db.video()
 
-    go(vid)  # real pipeline.run: subprocess, whisper and anthropic are faked by env
+    go(vid)
 
     row = db.row(vid)
     assert (row["status"], row["error_reason"]) == ("done", None)
     assert row["ai_summary"] == "x" * 2000
-
-
-# ---------------------------------------------------------------- W5
 
 
 def test_process_video_passes_pace_to_run_and_pacing_runs_once(db, rd, monkeypatch):
@@ -298,7 +282,7 @@ def test_process_video_passes_pace_to_run_and_pacing_runs_once(db, rd, monkeypat
 
     def calling(url, existing_tags, on_transcript=None, pace=None):
         assert callable(pace)
-        pace()  # what pipeline.run does once before fetch_info
+        pace()
         return orig(url, existing_tags, on_transcript=on_transcript, pace=pace)
 
     from app.worker import tasks
@@ -320,9 +304,6 @@ def test_process_video_does_not_pace_by_itself_when_run_ignores_pace(db, rd, mon
     assert [c for c in rd.set_calls if c[0] == "macalla:pace"] == []
 
 
-# ---------------------------------------------------------------- W6
-
-
 def test_process_video_redis_down_on_lock_raises_and_row_stays_pending(db, rd, monkeypatch):
     vid = db.video()
     fake = start(monkeypatch, result(), retries_left=2)
@@ -333,9 +314,6 @@ def test_process_video_redis_down_on_lock_raises_and_row_stays_pending(db, rd, m
 
     assert fake.calls == []
     assert db.row(vid)["status"] == "pending"
-
-
-# ---------------------------------------------------------------- W7
 
 
 def test_process_video_missing_row_exits_quietly_without_run(db, rd, monkeypatch):
@@ -360,9 +338,6 @@ def test_process_video_lock_key_includes_owner_and_other_user_with_same_hash_is_
     assert db.row(theirs)["status"] == "pending"
     uid = db.row(mine)["user_id"]
     assert f"macalla:lock:{uid}:{shared}" in {c[0] for c in rd.set_calls}
-
-
-# ---------------------------------------------------------------- B2 (API enqueue policy; needs the api fixture, hence docker)
 
 
 def _policy(kw):

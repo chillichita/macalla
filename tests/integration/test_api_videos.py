@@ -1,4 +1,3 @@
-"""Step 1.3 read/edit endpoints against a throwaway Postgres (A16-A26, A28). Resolver, queue and Redis are fakes."""
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -21,8 +20,6 @@ def search(api, q, **kw):
 def patch_tags(api, vid, add=(), remove=(), **kw):
     return api.request("PATCH", f"/api/videos/{vid}/tags", json={"add": list(add), "remove": list(remove)}, **kw)
 
-
-# --- A16 -----------------------------------------------------------------------------------------
 
 def test_list_returns_only_current_users_videos_and_total(api):
     mine = [api.seed_video(TG_A) for _ in range(3)]
@@ -76,8 +73,6 @@ def test_list_limit_100_is_accepted(api):
 def test_list_bad_paging_is_422(api, params):
     assert api.request("GET", "/api/videos", params=params).status_code == 422
 
-
-# --- A17 -----------------------------------------------------------------------------------------
 
 def test_search_finds_substring_in_transcript_case_insensitively(api):
     v = api.seed_video(transcript="Hello Wonderful World")
@@ -138,7 +133,7 @@ def test_search_total_matches_filter(api):
 
 
 def test_search_query_can_use_the_trigram_index(api):
-    # SEARCH_EXPR must be the exact expression of ix_videos_search_trgm
+    # SEARCH_EXPR must be the exact expression of ix_videos_search_trgm.
     from sqlalchemy.dialects import postgresql
 
     from app.db.models import SEARCH_EXPR
@@ -153,8 +148,6 @@ def test_search_query_can_use_the_trigram_index(api):
         plan = "\n".join(r[0] for r in c.execute(text(f"EXPLAIN SELECT id FROM videos WHERE {expr} ILIKE '%привет%'")))
     assert "ix_videos_search_trgm" in plan, plan
 
-
-# --- A19 -----------------------------------------------------------------------------------------
 
 def test_tag_filter_with_several_tags_requires_all(api):
     both, only_a, only_b = api.seed_video(), api.seed_video(), api.seed_video()
@@ -196,8 +189,6 @@ def test_tag_filter_empty_after_normalization_is_422(api, query):
     assert r.status_code == 422 and r.json()["detail"]["code"] == "invalid_request"
 
 
-# --- A20 -----------------------------------------------------------------------------------------
-
 def test_get_foreign_and_missing_video_give_identical_404(api):
     foreign = api.seed_video(TG_B)
     api.user_id(TG_A)
@@ -221,8 +212,6 @@ def test_get_video_hides_removed_ai_tag(api):
     api.seed_tag(v, "kept", origin="ai"); api.seed_tag(v, "dropped", origin="ai", removed=True)
     assert api.request("GET", f"/api/videos/{v}").json()["ai_tags"] == ["kept"]
 
-
-# --- A21 -----------------------------------------------------------------------------------------
 
 def test_tags_add_creates_user_link_and_marks_edited(api):
     v = api.seed_video()
@@ -329,8 +318,6 @@ def test_tags_limit_counts_result_after_remove_in_same_request(api):
     assert patch_tags(api, v, add=["new"], remove=["t0"]).status_code == 200
 
 
-# --- A22 -----------------------------------------------------------------------------------------
-
 def test_note_is_saved_and_ai_summary_untouched(api):
     v = api.seed_video(ai_summary="summary")
     r = api.request("PATCH", f"/api/videos/{v}/note", json={"note": "my note"})
@@ -353,8 +340,6 @@ def test_note_of_4000_chars_is_accepted_and_4001_is_422(api):
     r = api.request("PATCH", f"/api/videos/{v}/note", json={"note": "n" * 4001})
     assert r.status_code == 422 and api.video_row(v)[2] == "n" * 4000
 
-
-# --- A23 -----------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("status", ["pending", "processing", "done", "error"])
 def test_delete_in_any_status_is_204_and_removes_row_and_links(api, status):
@@ -386,8 +371,6 @@ def test_delete_foreign_video_is_404_and_row_remains(api):
     assert api.request("DELETE", f"/api/videos/{v}", tg=TG_A).status_code == 404
     assert api.video_row(v) is not None
 
-
-# --- A24 -----------------------------------------------------------------------------------------
 
 def test_retry_error_video_is_202_pending_with_one_job(api):
     v = api.seed_video(status="error", error_reason="boom")
@@ -431,12 +414,11 @@ def test_retry_enqueue_failure_is_503_and_row_is_error_queue_unavailable(api):
 def test_retry_enqueue_failure_does_not_spend_a_retry(api):
     v = api.seed_video(status="error", error_reason="boom", retry_count=2)
     api.queue.fail = True
-    for _ in range(2):  # the second call must not hit retry_limit
+    # The second call must not hit retry_limit.
+    for _ in range(2):
         assert api.request("POST", f"/api/videos/{v}/retry").status_code == 503
     assert api.sql("select retry_count from videos where id=:i", i=v)[0][0] == 2
 
-
-# --- A25 -----------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("method,suffix,body", [
     ("GET", "", None),
@@ -457,8 +439,6 @@ def test_other_users_video_is_404_for_every_endpoint_and_stays_unchanged(api, me
     assert (api.video_row(b), api.link_rows(b)) == before
     assert api.queue.jobs == []
 
-
-# --- A28 -----------------------------------------------------------------------------------------
 
 def _rate_limited(api):
     for i in range(10):

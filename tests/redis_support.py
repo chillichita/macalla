@@ -1,5 +1,3 @@
-"""In-memory Redis stand-in for step 1.4-B worker tests: set(nx, ex/px), get, delete and enough of
-register_script/get_encoder for redis.lock.Lock. Keys never expire by themselves; call expire(key)."""
 import redis.exceptions
 
 
@@ -20,7 +18,8 @@ class _Enc:
 class FakeLockRedis:
     def __init__(self):
         self.data: dict[str, bytes] = {}
-        self.set_calls: list[tuple] = []  # (name, ex, px, nx)
+        # Each entry is (name, ex, px, nx).
+        self.set_calls: list[tuple] = []
         self.down = False
 
     def _chk(self):
@@ -47,7 +46,7 @@ class FakeLockRedis:
         return sum(self.data.pop(n, None) is not None for n in names)
 
     def expire(self, name):
-        """Test helper: simulate the TTL running out."""
+        """Drop the key, as if its TTL ran out; keys never expire by themselves."""
         self.data.pop(name, None)
 
     def register_script(self, script):
@@ -61,16 +60,15 @@ class FakeLockRedis:
                 del self.data[keys[0]]
             return 1
 
-        class Script:  # not a function: as a class attribute of Lock it must not bind to the instance
+        # Script is not a function, so that as a class attribute of Lock it does not bind to the instance.
+        class Script:
             __call__ = staticmethod(run)
 
         return Script()
 
 
+# xadds holds (stream, fields, kwargs); before_xadd runs first, and xadd_error makes xadd raise.
 class FakeStreamRedis(FakeLockRedis):
-    """Step 1.4-C: adds xadd. xadds holds (stream, fields, kwargs); `before_xadd` runs first (may raise or inspect the DB);
-    `xadd_error` makes xadd raise like a broken Redis."""
-
     def __init__(self):
         super().__init__()
         self.xadds: list[tuple] = []

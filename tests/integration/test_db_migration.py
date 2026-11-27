@@ -1,5 +1,3 @@
-"""Step 1.2 live checks: need Postgres (docker compose up postgres -d). Run: python -m pytest -m docker
-Uses a throwaway database, never the dev one."""
 import asyncio
 import uuid
 
@@ -95,7 +93,7 @@ def test_duplicate_url_hash_per_user_fails(s):
     a, b = user(s, 1), user(s, 2)
     s.add(Video(user_id=a.id, url_hash=hsh(), url="https://vm.tiktok.com/x"))
     s.flush()
-    s.add(Video(user_id=b.id, url_hash=hsh(), url="https://vm.tiktok.com/x"))  # other user: allowed
+    s.add(Video(user_id=b.id, url_hash=hsh(), url="https://vm.tiktok.com/x"))
     s.flush()
     s.add(Video(user_id=a.id, url_hash=hsh(), url="https://vm.tiktok.com/x"))
     with pytest.raises(IntegrityError):
@@ -129,7 +127,8 @@ def test_updated_at_moves_on_update(s):
     a = user(s)
     v = Video(user_id=a.id, url_hash=hsh(), url="u")
     s.add(v)
-    s.commit()  # now() is the transaction start, so the update must be a new transaction
+    # now() is the transaction start, so the update needs a new transaction.
+    s.commit()
     v.title = "changed"
     s.commit()
     s.refresh(v)
@@ -145,8 +144,9 @@ def test_defaults(s):
     s.refresh(a)
     assert v.status == "pending" and v.retry_count == 0 and v.edited_by_user is False
     assert a.language == "ru" and v.created_at is not None
-    assert a.transcription_preset == "economy"  # ТЗ: stage 1 preset "Economy" (local Whisper)
-    big = User(telegram_id=9_000_000_000)  # > int32
+    assert a.transcription_preset == "economy"
+    # Telegram ids can exceed int32.
+    big = User(telegram_id=9_000_000_000)
     s.add(big)
     s.flush()
 
@@ -209,14 +209,17 @@ def test_search_index_definition(s):
 def test_sync_and_async_sessions_work(dburl, engine, monkeypatch):
     import app.db.session as sess
 
-    monkeypatch.setenv("PGCONNECT_TIMEOUT", "2")  # libpq only; see fast()
+    # PGCONNECT_TIMEOUT reaches only libpq connections; see fast().
+    monkeypatch.setenv("PGCONNECT_TIMEOUT", "2")
     u = dburl.render_as_string(hide_password=False)
-    monkeypatch.setattr(sess.settings, "db_url", u.replace("+psycopg", "+asyncpg"))  # API-style URL; sync factory must adapt
+    # The sync factory must adapt an API-style URL.
+    monkeypatch.setattr(sess.settings, "db_url", u.replace("+psycopg", "+asyncpg"))
     sess.get_sync_sessionmaker.cache_clear()
     sess.get_async_sessionmaker.cache_clear()
     try:
         _check_sessions(sess, engine)
-    finally:  # cached engines must not outlive the throwaway database
+    # Cached engines must not outlive the throwaway database.
+    finally:
         sess.get_sync_sessionmaker.cache_clear()
         sess.get_async_sessionmaker.cache_clear()
 

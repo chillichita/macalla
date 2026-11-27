@@ -1,16 +1,15 @@
-"""Step 1.4-C requeue_stale against a real Postgres; the queue is a fake that records enqueue calls."""
 import pytest
 
 from api_support import FakeQueue
-from integration.test_worker_tasks import TG_A, TG_B, Db, db  # noqa: F401  (db is a fixture)
+from integration.test_worker_tasks import TG_A, TG_B, Db, db  # noqa: F401
 
-OLD = "3 hours"  # > stale_after (default 5080 s)
+# This must exceed stale_after().
+OLD = "3 hours"
 YOUNG = "1 minute"
 
 
+# on_incr runs between the row pick and the error update.
 class FakeCounter:
-    """INCR and EXPIRE of the requeue counter; `on_incr` runs between the pick and the error update."""
-
     def __init__(self):
         self.data, self.ttl, self.on_incr = {}, {}, None
 
@@ -54,9 +53,6 @@ def queued_ids(q):
     return sorted(args[0] for _, args, _ in q.jobs)
 
 
-# ---------------------------------------------------------------- R1
-
-
 @pytest.mark.parametrize("status", ["pending", "processing"])
 def test_requeue_stale_old_active_row_is_enqueued_once_with_policy(db, status):
     from rq import Retry
@@ -83,9 +79,6 @@ def test_requeue_stale_enqueues_same_job_function_as_other_enqueues(db):
     assert q.jobs[0][0] == q.jobs[1][0]
 
 
-# ---------------------------------------------------------------- R2
-
-
 @pytest.mark.parametrize("status", ["pending", "processing"])
 def test_requeue_stale_young_row_is_not_enqueued(db, status):
     seed(db, status, YOUNG)
@@ -95,9 +88,6 @@ def test_requeue_stale_young_row_is_not_enqueued(db, status):
     assert n == 0 and q.jobs == []
 
 
-# ---------------------------------------------------------------- R3
-
-
 @pytest.mark.parametrize("status", ["done", "error"])
 def test_requeue_stale_finished_row_is_never_enqueued(db, status):
     seed(db, status, "30 days")
@@ -105,9 +95,6 @@ def test_requeue_stale_finished_row_is_never_enqueued(db, status):
     n, q = requeue()
 
     assert n == 0 and q.jobs == []
-
-
-# ---------------------------------------------------------------- R4
 
 
 def test_requeue_stale_second_call_enqueues_nothing(db):
@@ -129,9 +116,6 @@ def test_requeue_stale_changes_only_updated_at(db):
     assert after["updated_at"] > before["updated_at"]
     before.pop("updated_at"), after.pop("updated_at")
     assert after == before and after["status"] == "processing"
-
-
-# ---------------------------------------------------------------- R5
 
 
 def test_requeue_stale_enqueue_failure_for_one_row_does_not_stop_others(db):
@@ -159,9 +143,6 @@ def test_requeue_stale_all_enqueues_failing_returns_zero_without_raising(db):
     assert n == 0
 
 
-# ---------------------------------------------------------------- R6
-
-
 def test_requeue_stale_handles_rows_of_all_users_and_passes_only_video_id(db):
     a, b = seed(db, "pending", OLD, TG_A), seed(db, "pending", OLD, TG_B)
 
@@ -169,9 +150,6 @@ def test_requeue_stale_handles_rows_of_all_users_and_passes_only_video_id(db):
 
     assert n == 2 and queued_ids(q) == sorted([a, b])
     assert all(len(args) == 1 for _, args, _ in q.jobs)
-
-
-# ---------------------------------------------------------------- audit B2: a video that keeps killing the worker
 
 
 def test_requeue_stale_processing_row_returned_twice_becomes_error_and_is_not_enqueued(db, counter):

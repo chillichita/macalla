@@ -1,9 +1,9 @@
-"""Fakes shared by step 1.5-B bot tests: Redis Stream consumer group, aiogram Bot, bot ApiClient. No network."""
 import asyncio
 
 from app.bot.api_client import BotApiError
 
-NOW = 1_700_000_000.0  # seconds; stream ids are "<ms>-<seq>"
+# NOW is in seconds, while stream ids are '<ms>-<seq>'.
+NOW = 1_700_000_000.0
 ALLOWED = 111
 STRANGER = 999
 
@@ -42,7 +42,7 @@ def api_error(code, status=422, retry_after=None):
 
 
 def run_until_cancel(coro):
-    """Run a never-ending coroutine; the fakes end it with CancelledError. Returns normally whether it returns or raises Cancelled."""
+    """Run a coroutine until it returns or the fakes end it with CancelledError."""
 
     async def go():
         try:
@@ -53,16 +53,16 @@ def run_until_cancel(coro):
     asyncio.run(go())
 
 
+# Calls are recorded as (name, telegram_id, video_id or None).
 class FakeApi:
-    """Stores videos with notified_at like the real API; records every call as (name, telegram_id, video_id|None)."""
-
     def __init__(self):
         self.videos: dict[int, dict] = {}
         self.owner: dict[int, int] = {}
         self.get_errors: dict[int, Exception] = {}
         self.list_errors: dict[int, Exception] = {}
         self.mark_error: Exception | None = None
-        self.on_list = None  # called after list_unnotified built its snapshot
+        # This is called after list_unnotified has built its snapshot.
+        self.on_list = None
         self.calls: list[tuple] = []
 
     def add(self, tg, video):
@@ -102,9 +102,8 @@ class FakeApi:
             v["notified_at"] = "2025-01-02T00:00:00Z"
 
 
+# errors is consumed one item per send_message call, and None means success.
 class FakeBot:
-    """send_message records kwargs; `errors` is consumed one per call (None = success)."""
-
     def __init__(self, order=None, yield_on_send=False):
         self.sent: list[dict] = []
         self.errors: list[Exception | None] = []
@@ -113,7 +112,8 @@ class FakeBot:
 
     async def send_message(self, **kw):
         if self.yield_on_send:
-            await asyncio.sleep(0)  # lets a concurrent deliver() interleave
+            # Yield, so that a concurrent deliver() can interleave.
+            await asyncio.sleep(0)
         self.order.append("send")
         err = self.errors.pop(0) if self.errors else None
         if err:
@@ -121,9 +121,8 @@ class FakeBot:
         self.sent.append(kw)
 
 
+# Reading "0" returns delivered unacked entries and ">" returns new ones, shaped like redis-py replies.
 class FakeRedis:
-    """Consumer-group Redis: "0" re-reads delivered-but-unacked entries, ">" delivers new ones (redis-py reply shape)."""
-
     def __init__(self, order=None, max_reads=40):
         self.stream: list[tuple[str, dict]] = []
         self.seen: list[str] = []
@@ -132,8 +131,8 @@ class FakeRedis:
         self.group_calls: list[tuple] = []
         self.group_error: Exception | None = None
         self.read_ids: list[str] = []
-        self.errors: list[Exception] = []  # raised by the next xreadgroup calls
-        self.on_read = None  # on_read(fake, read_id) before each read
+        self.errors: list[Exception] = []
+        self.on_read = None
         self.max_reads = max_reads
         self.order = order if order is not None else []
         self.closed = False
@@ -177,9 +176,8 @@ class FakeRedis:
         self.closed = True
 
 
+# hooks[n] runs after the n-th pause, and the pause number `limit` raises CancelledError.
 class Sleeper:
-    """Fake sleep: records each pause, runs hooks[n](n) after the n-th, raises CancelledError after `limit` calls."""
-
     def __init__(self, limit=None):
         self.calls: list[float] = []
         self.limit = limit

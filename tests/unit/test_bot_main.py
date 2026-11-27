@@ -1,4 +1,3 @@
-"""Step 1.5-A: bot entry point (A18)."""
 import asyncio
 import logging
 
@@ -29,6 +28,7 @@ def test_main_empty_token_exits_with_error_and_leaks_no_secrets(monkeypatch, cap
     err = ei.value
     assert isinstance(err, (SystemExit, RuntimeError, ValueError))
     if isinstance(err, SystemExit):
-        assert err.code not in (0, None)  # non-zero exit: the container must restart-loop
+        # A non-zero exit makes the container restart.
+        assert err.code not in (0, None)
     assert SECRET_KEY not in str(err)
     assert SECRET_KEY not in caplog.text

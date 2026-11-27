@@ -1,4 +1,3 @@
-"""Step 1.4-C: publish_event and stale_after, no DB and no docker."""
 import pytest
 
 from redis_support import FakeStreamRedis
@@ -12,9 +11,6 @@ def publish(r, **kw):
     args = dict(video_id=5, user_id=7, telegram_id=111, status="done", error_reason=None)
     args.update(kw)
     publish_event(r, **args)
-
-
-# ---------------------------------------------------------------- C1
 
 
 def test_publish_event_calls_xadd_with_stream_and_maxlen_from_settings():
@@ -88,9 +84,6 @@ def test_event_version_constant_is_one():
     assert EVENT_VERSION == "1"
 
 
-# ---------------------------------------------------------------- C2
-
-
 def test_publish_event_has_no_url_transcript_or_summary_fields():
     r = FakeStreamRedis()
 
@@ -100,9 +93,6 @@ def test_publish_event_has_no_url_transcript_or_summary_fields():
     assert not {"url", "transcript", "summary", "ai_summary", "title", "path"} & set(f)
     joined = " ".join(f.values())
     assert "tiktok" not in joined and "http" not in joined
-
-
-# ---------------------------------------------------------------- C5
 
 
 def test_stale_after_is_job_timeout_plus_longest_retry_interval(monkeypatch):

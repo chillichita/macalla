@@ -1,5 +1,3 @@
-"""Step 1.5-B: videos.notified_at through the API (N3-N6). Throwaway Postgres (resolver, queue and Redis are
-fakes)."""
 from datetime import datetime, timezone
 
 import pytest
@@ -15,9 +13,6 @@ def notified(api, vid):
 
 def ids(r):
     return [i["id"] for i in r.json()["items"]]
-
-
-# --- N3 -----------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("status", ["done", "error"])
@@ -82,9 +77,6 @@ def test_video_detail_exposes_notified_at(api):
     assert api.request("GET", f"/api/videos/{api.seed_video(status='done')}").json()["notified_at"] is None
 
 
-# --- N4 -----------------------------------------------------------------------------------------
-
-
 def test_list_unnotified_returns_only_final_unmarked_videos_of_current_user(api):
     d = api.seed_video(status="done")
     e = api.seed_video(status="error")
@@ -129,9 +121,6 @@ def test_list_unnotified_false_returns_everything(api):
     api.seed_video(status="pending")
 
     assert api.request("GET", "/api/videos", params={"unnotified": "false"}).json()["total"] == 2
-
-
-# --- N5 -----------------------------------------------------------------------------------------
 
 
 def test_retry_of_error_video_resets_notified_at(api):

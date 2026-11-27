@@ -1,4 +1,3 @@
-"""Step 1.5-B: result card text and the Raw marker in app.bot.messages (B9, K1-K5). Pure functions, no I/O."""
 import re
 
 import pytest
@@ -22,9 +21,6 @@ def assert_valid_html(text):
     assert "&" not in re.sub(r"&(amp|lt|gt);", "", text), "dangling or unescaped ampersand"
 
 
-# --- K1: done -----------------------------------------------------------------------------------
-
-
 def test_card_done_contains_id_title_author_duration_summary_tags_note_and_url():
     v = make_video(
         42, title="My Title", author="Some Author", duration_sec=125, ai_summary="Short summary here",
@@ -35,7 +31,7 @@ def test_card_done_contains_id_title_author_duration_summary_tags_note_and_url()
 
     for part in ("<b>#42</b>", "My Title", "Some Author", "2:05", "<blockquote>Short summary here</blockquote>", "#cats #pets #mine", "remember me"):
         assert part in text
-    assert "https://" not in text  # the link is a button now
+    assert "https://" not in text
 
 
 def test_card_done_title_is_bold():
@@ -46,9 +42,6 @@ def test_card_done_no_speech_says_there_is_no_speech():
     text = card(make_video(status="done", error_reason="no_speech"))
 
     assert "Речи в видео нет" in text
-
-
-# --- B9: error ----------------------------------------------------------------------------------
 
 
 def test_card_error_has_id_and_failure_line():
@@ -83,9 +76,6 @@ def test_card_error_hostile_reason_value_does_not_leak():
     assert_valid_html(text)
 
 
-# --- step 1.6 findings ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "code", ["download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "transcribe_timeout", "llm_error",
              "queue_unavailable", "internal_error", "timeout"],
@@ -116,9 +106,6 @@ def test_card_retry_button_is_hidden_when_a_retry_cannot_help(code, retry):
     assert ("Повторить" in buttons) is retry and "Удалить" in buttons
 
 
-# --- K2: escaping -------------------------------------------------------------------------------
-
-
 def test_card_hostile_values_are_escaped_once_everywhere():
     v = make_video(
         title=HOSTILE, author=HOSTILE, ai_summary=HOSTILE, ai_tags=[HOSTILE], user_tags=["<i>t</i> & co"], user_note=HOSTILE,
@@ -138,9 +125,6 @@ def test_card_ampersand_in_title_is_escaped_exactly_once():
     assert "Tom &amp; Jerry" in text and "&amp;amp;" not in text
 
 
-# --- K3: length ---------------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("unit", ["&", "<", "&<"])
 def test_card_huge_summary_fits_telegram_limit_without_broken_entities(unit):
     text = card(make_video(ai_summary=unit * 10000))
@@ -158,14 +142,12 @@ def test_card_all_fields_huge_fits_telegram_limit():
 
 
 def test_card_of_emoji_fits_telegram_limit_counted_in_utf16_units():
-    big = "😀" * 4000  # one code point, two UTF-16 units
+    # One emoji is one code point but two UTF-16 units.
+    big = "😀" * 4000
     text = card(make_video(title=big, ai_summary=big, transcript=big))
 
     assert len(text.encode("utf-16-le")) // 2 <= 4096
     assert_valid_html(text.replace("<blockquote expandable>", "<blockquote>"))
-
-
-# --- K4: missing fields -------------------------------------------------------------------------
 
 
 def test_card_missing_fields_has_no_none_text_and_keeps_id():
@@ -189,9 +171,6 @@ def test_card_author_only_has_no_dangling_separator():
     assert "Only Author" in text and "Only Author ·" not in text and "· Only Author" not in text
 
 
-# --- K5: messages table, lang fallback, Raw -----------------------------------------------------
-
-
 @pytest.mark.parametrize("lang", ["xx", None, ""])
 def test_card_unknown_or_missing_language_falls_back_to_ru(lang):
     v = make_video(title="T")
@@ -201,7 +180,8 @@ def test_card_unknown_or_missing_language_falls_back_to_ru(lang):
 
 @pytest.mark.parametrize("v", [make_video(), make_video(status="error", error_reason="llm_error"), make_video(error_reason="no_speech")])
 def test_card_builds_for_every_state_without_missing_message_keys(v):
-    assert card(v)  # a missing MESSAGES["ru"] key would raise KeyError
+    # A missing MESSAGES["ru"] key would raise KeyError here.
+    assert card(v)
 
 
 def test_raw_is_a_str_subclass():

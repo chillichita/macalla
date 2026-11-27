@@ -1,4 +1,3 @@
-"""Step 1.5-C: bot commands (C1-C14). Telegram Message and ApiClient are fakes; the ApiClient methods (C14) hit a local aiohttp server."""
 import asyncio
 import re
 from contextlib import asynccontextmanager
@@ -17,7 +16,7 @@ KEY = "bot-test-key"
 ALLOWED_TAGS = re.compile(r"</?(b|i|code|blockquote)>")
 HOSTILE = "<b>x</b> & <script>alert(1)</script>"
 
-# C12: message keys the plan requires (names from the plan text); the implementer must define them in MESSAGES["ru"].
+# These message keys must exist in MESSAGES["ru"].
 REQUIRED_KEYS = ["err_unavailable", "err_internal", "help"]
 
 API_METHODS = ["search", "list_videos", "patch_tags", "patch_note", "delete_video", "retry_video", "get_video", "request"]
@@ -64,7 +63,7 @@ def api_error(code, status=422, retry_after=None):
 
 
 def run(name, message, api, args=None):
-    """Call handler commands.on_<name>; on_list takes no command object."""
+    """Call commands.on_<name>, passing no command object to on_list."""
     from app.bot import commands
 
     fn = getattr(commands, f"on_{name}")
@@ -110,8 +109,6 @@ def listing(n, total=None, **over):
     return {"items": [make_video(i + 1, **over) for i in range(n)], "total": n if total is None else total}
 
 
-# --- C1: whitelist / private only ---------------------------------------------------------------
-
 CALLS = [
     ("search", "text"), ("list", None), ("tag", "5 +a"), ("note", "5 text"), ("delete", "5"), ("delete", "5 да"), ("retry", "5"),
 ]
@@ -126,9 +123,6 @@ def test_handlers_foreign_user_or_non_private_chat_is_silent_and_api_untouched(n
 
     assert sent(msg) == []
     assert_no_api_calls(api)
-
-
-# --- C2: /search ---------------------------------------------------------------------------------
 
 
 def edited(message) -> str:
@@ -168,7 +162,7 @@ def test_search_empty_argument_opens_find_screen_without_api_call(args):
 
 
 def test_search_no_results_says_nothing_found():
-    msg, api = make_message(), make_api()  # total == 0
+    msg, api = make_message(), make_api()
 
     run("search", msg, api, "zzz")
 
@@ -181,9 +175,6 @@ def test_search_api_error_answers_with_human_text():
     run("search", msg, api, "q")
 
     assert sent(msg)[-1].strip() and "invalid_request" not in sent(msg)[-1]
-
-
-# --- C3: /list -----------------------------------------------------------------------------------
 
 
 def test_list_calls_api_with_limit_10():
@@ -225,11 +216,8 @@ def test_list_shows_at_most_three_tags_per_entry():
     assert sum(f"tag{n}" in reply_text(msg) for n in ("one", "two", "three", "four", "five")) == 3
 
 
-# --- C4: list output escaping / length -----------------------------------------------------------
-
-
 def test_list_text_hostile_title_author_tags_escaped_once():
-    from app.bot.messages import t  # noqa: F401  (import check only: list_text lives in commands)
+    from app.bot.messages import t  # noqa: F401
     from app.bot.commands import list_text
 
     data = listing(1, title=HOSTILE, author=HOSTILE, ai_tags=[HOSTILE], user_tags=["<i>t</i> & co"])
@@ -264,7 +252,7 @@ def test_list_text_ten_entries_with_maximal_fields_fit_telegram_limit():
 def test_list_text_with_emoji_fits_telegram_limit_counted_in_utf16_units():
     from app.bot.commands import list_text
 
-    # emoji double the UTF-16 length, "&" makes the escaped text long enough to sit just under 4096 code points
+    # Emoji double the UTF-16 length, and '&' pushes the escaped text close to 4096 code points.
     data = listing(10, title="😀" * 100, ai_tags=["&" * 17 + "x" * 15] * 3, user_tags=[])
 
     text = list_text("ru", data)
@@ -282,9 +270,6 @@ def test_list_text_none_fields_produce_no_none_text():
 
     assert "None" not in text
     assert "#1" in text and "#2" in text
-
-
-# --- C5: /tag ------------------------------------------------------------------------------------
 
 
 def test_parse_tag_args_plus_and_minus_tokens():
@@ -350,9 +335,6 @@ def test_tag_reply_shows_resulting_tags_escaped():
     assert_valid_html(text)
 
 
-# --- C6: /note -----------------------------------------------------------------------------------
-
-
 def test_note_multiword_text_passed_whole_with_spaces_preserved():
     msg, api = make_message(), make_api()
 
@@ -404,9 +386,6 @@ def test_note_4001_chars_gives_error_without_api_call():
     assert_no_api_calls(api)
 
 
-# --- C7: /delete ---------------------------------------------------------------------------------
-
-
 def test_delete_without_confirmation_fetches_video_and_does_not_delete():
     video = make_video(5, title="Название", ai_tags=["a", "b", "c"], user_tags=["d", "e", "f", "g"], user_note="заметка")
     api = make_api(get_video=AsyncMock(return_value=video))
@@ -418,7 +397,7 @@ def test_delete_without_confirmation_fetches_video_and_does_not_delete():
     assert api.delete_video.await_count == 0
     text = reply_text(msg)
     assert "#5" in text and "Название" in text and "есть заметка" in text
-    assert "7" in text  # 3 AI + 4 user tags
+    assert "7" in text
     assert "/delete 5 да" in text
 
 
@@ -502,9 +481,6 @@ def test_delete_not_found_on_either_step_says_not_found(args, failing):
     assert "не найдено" in reply_text(msg)
 
 
-# --- C8: /retry ----------------------------------------------------------------------------------
-
-
 def test_retry_calls_api_and_confirms_requeue():
     msg, api = make_message(), make_api()
 
@@ -525,8 +501,6 @@ def test_retry_limit_not_retryable_and_not_found_have_three_different_texts():
     assert len(set(texts.values())) == 3
     assert "не найдено" in texts["not_found"]
 
-
-# --- C9: <id> validation -------------------------------------------------------------------------
 
 BAD_IDS = ["abc", "-1", "0", "1.5", "#5", "١٢", "1234567890", None]
 WITH_ID = [("tag", "+a"), ("note", "text"), ("delete", ""), ("delete", "да"), ("retry", "")]
@@ -565,8 +539,6 @@ def test_retry_leading_zeros_id_is_normalized():
 
     api.retry_video.assert_awaited_once_with(ALLOWED, 7)
 
-
-# --- C10: API errors -----------------------------------------------------------------------------
 
 ERROR_CASES = [
     ("retry", "5", api_error("not_found", 404), "retry_video"),
@@ -623,9 +595,6 @@ def test_non_api_exception_does_not_crash_handler_or_leak_details(name, args, me
     assert text.strip() and "secret detail" not in text
 
 
-# --- C11: retry hint in the error card (B-step card_text) ----------------------------------------
-
-
 def test_card_error_has_no_retry_command_text_the_button_replaces_it():
     from app.bot.messages import card_text
 
@@ -647,9 +616,6 @@ def test_card_done_has_no_retry_hint(v):
     from app.bot.messages import card_text
 
     assert "/retry" not in card_text("ru", v)
-
-
-# --- C12: message keys ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("key", REQUIRED_KEYS)
@@ -676,9 +642,6 @@ def test_help_lists_all_commands():
 
     for cmd in ("/search", "/archive", "/list", "/tag", "/note", "/delete", "/retry"):
         assert cmd in text
-
-
-# --- C13: router order in main -------------------------------------------------------------------
 
 
 def test_main_includes_commands_router_before_handlers_router(monkeypatch):
@@ -743,9 +706,6 @@ def test_main_includes_commands_router_before_handlers_router(monkeypatch):
     assert included.index(commands.router) < included.index(handlers.router)
 
 
-# --- C14: ApiClient methods ----------------------------------------------------------------------
-
-
 @asynccontextmanager
 async def _server(handler):
     app = web.Application()
@@ -759,7 +719,6 @@ async def _server(handler):
 
 
 def _call(call, response=None, status=200):
-    """Run call(client) against a recording server; returns (result, seen request dict)."""
     from app.bot.api_client import ApiClient
 
     seen = {}

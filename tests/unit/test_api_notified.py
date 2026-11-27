@@ -1,10 +1,6 @@
-"""Step 1.5-B: videos.notified_at, schema and endpoint checks (N1, N6) that need no database."""
 import pytest
 
 from api_support import TG_A
-
-# --- N1 / N6 static -----------------------------------------------------------------------------
-
 
 def test_video_out_has_optional_notified_at_defaulting_to_none():
     from app.shared.schemas import VideoOut

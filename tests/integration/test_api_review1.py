@@ -1,9 +1,6 @@
-"""Step 1.3, review 1 fixes (local/work/steps/1.3/fixes.md): retry limit, empty patches, NUL, races."""
 import pytest
 
 from api_support import FULL
-
-# --- live: retry limit, empty patches, NUL (D2, D4, F1) --------------------------------------------
 
 @pytest.mark.parametrize("count,code", [(0, 202), (2, 202), (3, 409)])
 def test_retry_is_limited_to_three_attempts(api, count, code):

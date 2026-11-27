@@ -1,4 +1,3 @@
-"""Step 1.4-A process_video (app/worker/tasks.py) against a real Postgres. pipeline.run is replaced by a fake."""
 import hashlib
 import itertools
 
@@ -57,7 +56,7 @@ class Db:
 
 @pytest.fixture
 def db(api_dburl, monkeypatch):
-    """Throwaway migrated database; get_sync_sessionmaker (cached) is rebuilt on top of it."""
+    """Yield a throwaway migrated database, with the cached sync sessionmaker rebuilt on it."""
     from sqlalchemy import create_engine
 
     from app.config import settings
@@ -85,9 +84,8 @@ def result(**kw):
     return PipelineResult(**base)
 
 
+# Each call is recorded, then the partial save, the hook and the outcome happen in that order.
 class FakeRun:
-    """Stands in for pipeline.run as imported into app.worker.tasks. Order: record, partial save, hook, outcome."""
-
     def __init__(self, outcome, partial=None, hook=None):
         self.outcome, self.partial, self.hook, self.calls = outcome, partial, hook, []
 
@@ -111,9 +109,6 @@ def process(monkeypatch, vid, outcome, **kw):
     return fake
 
 
-# ---------------------------------------------------------------- W1
-
-
 def test_process_video_success_stores_result_and_ai_tags(db, monkeypatch):
     vid = db.video(url="https://www.tiktok.com/@u/video/1")
 
@@ -132,7 +127,7 @@ def test_process_video_success_stores_result_and_ai_tags(db, monkeypatch):
 def test_process_video_creates_tags_for_video_owner_only(db, monkeypatch):
     vid = db.video(TG_A)
     other = db.video(TG_B)
-    db.tag(other, "python")  # same name, other user
+    db.tag(other, "python")
 
     process(monkeypatch, vid, result(tags=["python"]))
 
@@ -140,9 +135,6 @@ def test_process_video_creates_tags_for_video_owner_only(db, monkeypatch):
     rows = db.sql("select user_id, name from tags order by user_id")
     assert sorted(rows) == sorted([(owner, "python"), (db.row(other)["user_id"], "python")])
     assert db.links(other) == [("python", "user", False)]
-
-
-# ---------------------------------------------------------------- W2
 
 
 @pytest.mark.parametrize("code", ERROR_CODES)
@@ -181,9 +173,6 @@ def test_process_video_unexpected_exception_becomes_internal_error_without_text(
     assert (row["status"], row["error_reason"]) == ("error", "internal_error")
 
 
-# ---------------------------------------------------------------- W3
-
-
 def test_process_video_no_speech_with_description_is_done_flagged_with_summary(db, monkeypatch):
     vid = db.video()
 
@@ -204,9 +193,6 @@ def test_process_video_no_speech_without_description_is_done_without_summary_or_
     assert (row["status"], row["error_reason"], row["transcript"]) == ("done", "no_speech", "")
     assert row["ai_summary"] is None
     assert db.links(vid) == []
-
-
-# ---------------------------------------------------------------- W4
 
 
 @pytest.mark.parametrize("status", ["done", "error"])
@@ -241,9 +227,6 @@ def test_process_video_row_deleted_during_run_exits_quietly_without_tags(db, mon
     assert db.sql("select count(*) from video_tags")[0][0] == 0
 
 
-# ---------------------------------------------------------------- W5
-
-
 def test_process_video_edited_by_user_gets_summary_and_transcript_but_no_ai_tags(db, monkeypatch):
     vid = db.video(edited_by_user=True)
 
@@ -253,9 +236,6 @@ def test_process_video_edited_by_user_gets_summary_and_transcript_but_no_ai_tags
     assert row["status"] == "done"
     assert row["ai_summary"] == "Резюме" and row["transcript"] == "Привет мир, это транскрипт"
     assert db.links(vid) == []
-
-
-# ---------------------------------------------------------------- W6
 
 
 def test_process_video_keeps_removed_link_removed_and_not_duplicated(db, monkeypatch):
@@ -298,9 +278,6 @@ def test_process_video_adds_no_ai_tag_when_ten_already_active(db, monkeypatch):
     assert all(o == "user" for _, o, _ in db.links(vid))
 
 
-# ---------------------------------------------------------------- W7
-
-
 @pytest.mark.parametrize("initial", ["pending", "processing"])
 def test_process_video_moves_pending_or_processing_through_processing_to_done(db, monkeypatch, initial):
     vid = db.video(status=initial)
@@ -326,9 +303,6 @@ def test_process_video_never_leaves_processing_behind(db, monkeypatch, outcome):
     process(monkeypatch, vid, out)
 
     assert db.row(vid)["status"] in ("done", "error")
-
-
-# ---------------------------------------------------------------- W8
 
 
 def test_process_video_passes_only_own_active_tags_to_run(db, monkeypatch):

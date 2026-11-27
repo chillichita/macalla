@@ -52,14 +52,13 @@ def test_container_urls_use_service_names(compose, name):
 
 
 def test_db_driver_per_service(compose):
-    # API is async, worker is sync (plan 1.2)
     assert env(compose, "api")["DB_URL"].startswith("postgresql+asyncpg://")
     assert env(compose, "worker")["DB_URL"].startswith("postgresql+psycopg://")
     assert "psycopg" in read("requirements/worker.txt")
 
 
 def test_worker_env_alone_builds_settings(compose, monkeypatch):
-    # the worker does not get API_KEY; importing settings there must not crash
+    # The worker gets no API_KEY, and importing settings there must not crash.
     from app.config import Settings
 
     for k in ("API_KEY", "ALLOWED_USER_IDS", "TELEGRAM_BOT_TOKEN"):

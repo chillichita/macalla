@@ -1,4 +1,3 @@
-"""Step 1.3 static checks (A6-A9): TikTok URL validation, hashing, short-link resolving. No network, no DB."""
 import hashlib
 import socket
 import urllib.error
@@ -23,12 +22,9 @@ def err(call, *a, **kw) -> ApiError:
 
 
 def bad(call, *a):
-    """check_host may raise ValueError or ApiError (plan: 'ValueError/ApiError')."""
     with pytest.raises((ValueError, ApiError)):
         call(*a)
 
-
-# --- check_host ---------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("url", [
     FULL, "http://www.tiktok.com/@a/video/1", "https://tiktok.com/@a/video/1", "https://m.tiktok.com/@a/video/1",
@@ -58,8 +54,6 @@ def test_check_host_allowed_url_passes(url):
 def test_check_host_rejected_url_raises(url):
     bad(urls.check_host, url)
 
-
-# --- parse_video / canonical_url / url_hash -----------------------------------------------------
 
 @pytest.mark.parametrize("url", [FULL, FULL + "/", "https://m.tiktok.com/@bob.x_y/video/" + VID])
 def test_parse_video_video_path_returns_user_and_id(url):
@@ -94,8 +88,6 @@ def test_url_hash_differs_for_different_ids():
     assert urls.url_hash("1") != urls.url_hash("2")
 
 
-# --- validate_and_hash (A6, A7) ------------------------------------------------------------------
-
 def no_network(url):
     raise AssertionError(f"resolver must not be called for {url}")
 
@@ -128,7 +120,7 @@ def test_validate_and_hash_short_link_matches_full_link_hash():
 
 
 def test_validate_and_hash_short_link_to_empty_author_matches_full_link_hash():
-    # TikTok short links redirect to /@/video/<id>: no author in the path
+    # TikTok short links redirect to /@/video/<id>, which has no author.
     def resolve(u):
         return "https://www.tiktok.com/@/video/" + VID + "?_r=1&utm_source=short_fallback"
 
@@ -183,8 +175,6 @@ def test_validate_and_hash_url_of_2049_chars_is_invalid_url():
     assert err(urls.validate_and_hash, raw, resolve=no_network).code == "invalid_url"
 
 
-# --- resolve_short_link with a fake opener (A8, A9) ----------------------------------------------
-
 class Resp:
     def __init__(self, url, status=200):
         self.url, self.status, self.headers = url, status, Message()
@@ -206,9 +196,8 @@ def redirect(to, code=301):
     return ("redirect", code, to)
 
 
+# script maps a URL to a behavior or to a dict per method; unknown URLs answer 200.
 class FakeOpener:
-    """script: url -> behavior | {"HEAD": behavior, "GET": behavior}. Unknown urls answer 200."""
-
     def __init__(self, script):
         self.script, self.calls = script, []
 
@@ -314,7 +303,7 @@ def test_resolve_short_link_more_than_5_redirects_is_unresolved_link(opener):
 def test_resolve_short_link_exactly_5_redirects_is_accepted(opener):
     hops = [SHORT] + [f"https://vm.tiktok.com/H{i}/" for i in range(1, 5)]
     script = {hops[i]: redirect(hops[i + 1]) for i in range(len(hops) - 1)}
-    script[hops[-1]] = redirect(FULL)  # 5th redirect lands on the video
+    script[hops[-1]] = redirect(FULL)
     opener(script)
     assert urls.parse_video(urls.resolve_short_link(SHORT))[1] == VID
 

@@ -1,4 +1,3 @@
-"""Step 1.5-A: app.bot.api_client (A13-A15). A local aiohttp test server stands in for the API; no external network."""
 import asyncio
 import socket
 from contextlib import asynccontextmanager
@@ -23,7 +22,6 @@ async def _server(handler):
 
 
 def _run(handler, call, timeout=5):
-    """Run call(client) against a server driven by handler; returns call's result."""
     from app.bot.api_client import ApiClient
 
     async def go():
@@ -171,7 +169,8 @@ def test_bot_api_error_str_has_status_and_code_but_not_body():
 
 def test_request_timeout_gives_api_unavailable_status_0():
     async def handler(request):
-        await asyncio.Event().wait()  # never answers; the client times out
+        # Never answer, so that the client times out.
+        await asyncio.Event().wait()
 
     err = _error_of(handler, lambda c: c.request("GET", "/x", 1), timeout=0.2)
 
@@ -183,7 +182,8 @@ def test_request_connection_refused_gives_api_unavailable_status_0():
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]  # closed again on exit: nothing listens there
+        # The socket closes on exit, so nothing listens on this port.
+        port = s.getsockname()[1]
 
     async def go():
         client = ApiClient(f"http://127.0.0.1:{port}", KEY, timeout=3)
