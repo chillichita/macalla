@@ -416,11 +416,11 @@ def message(text, uid=ALLOWED):
 
 
 def send_text(api, bot, state, text):
-    from app.bot import callbacks
+    from app.bot import modes
 
     m = message(text)
     try:
-        run(callbacks.on_mode_text(m, api, bot, state))
+        run(modes.on_mode_text(m, api, bot, state))
         return m, False
     except Exception as e:
         from aiogram.dispatcher.event.bases import SkipHandler
@@ -443,7 +443,7 @@ def enter(api, bot, state, a="nt"):
 
 async def _enter_and_stop(api, bot, state, a, q):
     await _enter(api, bot, state, a, q)
-    for t in list(__import__("app.bot.callbacks", fromlist=["_tasks"])._tasks):
+    for t in list(__import__("app.bot.modes", fromlist=["_tasks"])._tasks):
         # The timeout task belongs to a loop that ends with this call.
         t.cancel()
 
@@ -487,13 +487,13 @@ def test_only_a_link_in_note_mode_cancels_the_mode_and_passes_the_message_on():
 def test_command_in_a_mode_cancels_it_and_passes_the_command_on():
     from aiogram.dispatcher.event.bases import SkipHandler
 
-    from app.bot import callbacks
+    from app.bot import modes
 
     api, bot, state = Api(video()), Bot(), fsm()
     enter(api, bot, state, "ta")
 
     with pytest.raises(SkipHandler):
-        run(callbacks.on_command_in_mode(message("/start"), bot, state))
+        run(modes.on_command_in_mode(message("/start"), bot, state))
 
     assert bot.edits[-1]["text"] == "Тег не добавлен: отменено." and run(state.get_state()) is None
 
@@ -512,14 +512,14 @@ def test_expired_deadline_without_the_timeout_task_is_handled_on_the_next_messag
 
 
 def test_timeout_task_edits_the_prompt_and_ends_the_mode(monkeypatch):
-    from app.bot import callbacks
+    from app.bot import modes
     from app.config import settings
 
     monkeypatch.setattr(settings, "bot_note_timeout", 0)
     bot, state = Bot(), fsm()
 
     async def go():
-        await callbacks.start_mode(bot, state, "note", 4, CHAT, 77)
+        await modes.start_mode(bot, state, "note", 4, CHAT, 77)
         await asyncio.sleep(0.05)
 
     run(go())
@@ -529,14 +529,14 @@ def test_timeout_task_edits_the_prompt_and_ends_the_mode(monkeypatch):
 
 
 def test_search_mode_timeout_clears_silently(monkeypatch):
-    from app.bot import callbacks
+    from app.bot import modes
     from app.config import settings
 
     monkeypatch.setattr(settings, "bot_search_timeout", 0)
     bot, state = Bot(), fsm()
 
     async def go():
-        await callbacks.start_mode(bot, state, "search", 0, CHAT, 77)
+        await modes.start_mode(bot, state, "search", 0, CHAT, 77)
         await asyncio.sleep(0.05)
 
     run(go())
@@ -585,6 +585,32 @@ def test_tag_text_over_the_limit_keeps_waiting():
     assert "10 тегов" in m.answer.await_args.args[0] and run(state.get_state()) is not None
 
 
+def test_server_error_while_saving_a_note_is_answered_and_keeps_waiting():
+    from app.bot.messages import t
+
+    api, bot, state = Api(video()), Bot(), fsm()
+    enter(api, bot, state)
+    api.patch_note = AsyncMock(side_effect=api_error("internal_error", 500))
+
+    m, skipped = send_text(api, bot, state, "текст")
+
+    assert not skipped and m.answer.await_args.args[0] == t("ru", "err_unavailable")
+    assert run(state.get_state()) is not None
+
+
+def test_too_long_note_is_answered_not_saved_and_keeps_waiting():
+    from app.bot.messages import t
+    from app.shared.schemas import NOTE_MAX
+
+    api, bot, state = Api(video()), Bot(), fsm()
+    enter(api, bot, state)
+
+    m, skipped = send_text(api, bot, state, "a" * (NOTE_MAX + 1))
+
+    assert not skipped and m.answer.await_args.args[0] == t("ru", "cmd_note_too_long")
+    assert api.videos[4]["user_note"] is None and run(state.get_state()) is not None
+
+
 def test_mode_when_the_video_was_deleted_meanwhile_is_cancelled_with_a_message():
     api, bot, state = Api(video()), Bot(), fsm()
     enter(api, bot, state)
@@ -603,10 +629,10 @@ def test_archive_pages_back_and_forth_and_opening_a_card_returns_to_the_same_pag
     api, bot, state = archive(12), Bot(), fsm()
 
     async def go():
-        from app.bot import callbacks
+        from app.bot import modes
 
         m = message("")
-        await callbacks.open_results(m, api, state, bot, None)
+        await modes.open_results(m, api, state, bot, None)
 
     run(go())
     first = bot.edits[-1]
@@ -626,9 +652,9 @@ def test_search_with_query_header_and_empty_results():
     api, bot, state = archive(3), Bot(), fsm()
 
     async def go(q):
-        from app.bot import callbacks
+        from app.bot import modes
 
-        await callbacks.open_results(message(""), api, state, bot, q)
+        await modes.open_results(message(""), api, state, bot, q)
 
     run(go("видео 2"))
     assert "По запросу «видео 2»: 1" in bot.edits[-1]["text"]
@@ -642,7 +668,7 @@ def test_search_with_query_header_and_empty_results():
 def test_find_screen_waits_for_a_word_and_the_word_opens_results():
     api, bot, state = archive(3), Bot(), fsm()
     press(api, bot, state, "fd")
-    for t in list(__import__("app.bot.callbacks", fromlist=["_tasks"])._tasks):
+    for t in list(__import__("app.bot.modes", fromlist=["_tasks"])._tasks):
         t.cancel()
     assert "Найти" in bot.edits[-1]["text"] and run(state.get_data())["mode"]["kind"] == "search"
 

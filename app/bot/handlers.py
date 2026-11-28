@@ -5,7 +5,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
-from app.bot import batch, callbacks, ui
+from app.bot import batch, callbacks, modes, ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import MAX_LINKS, extract_links, is_unsupported
 from app.bot.messages import DEFAULT_LANG, card_text, t
@@ -40,7 +40,7 @@ def _error_key(e: BotApiError) -> str:
 async def on_start(message: Message, api: ApiClient, state: FSMContext) -> None:
     if not is_allowed(message):
         return
-    await callbacks.end_mode(state)
+    await modes.end_mode(state)
     try:
         total = await callbacks.total_records(api, message.from_user.id)
     # The home screen must work with the API down.

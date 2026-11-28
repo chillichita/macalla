@@ -6,7 +6,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
-from app.bot import callbacks
+from app.bot import modes
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.handlers import UNAVAILABLE, is_allowed
 from app.bot.messages import DEFAULT_LANG, Raw, cut, esc, t, tg_len
@@ -109,16 +109,16 @@ async def on_search(message: Message, command: CommandObject, api: ApiClient, bo
         return
     q = (command.args or "").strip()
     if not q:
-        await callbacks.end_mode(state)
-        await callbacks.open_find(message, state, bot)
+        await modes.end_mode(state)
+        await modes.open_find(message, state, bot)
         return
-    await _guard(message, callbacks.open_results(message, api, state, bot, q[:200]))
+    await _guard(message, modes.open_results(message, api, state, bot, q[:200]))
 
 
 @router.message(Command("archive"))
 async def on_archive(message: Message, api: ApiClient, bot, state: FSMContext) -> None:
     if is_allowed(message):
-        await _guard(message, callbacks.open_results(message, api, state, bot, None))
+        await _guard(message, modes.open_results(message, api, state, bot, None))
 
 
 async def _guard(message: Message, coro) -> None:

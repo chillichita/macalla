@@ -3,10 +3,12 @@ import time
 
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters.callback_data import CallbackData
+from aiogram.fsm.context import FSMContext
 from aiogram.types import InlineKeyboardButton as Btn
 from aiogram.types import InlineKeyboardMarkup
 
-from app.bot.messages import DEFAULT_LANG, Raw, cut, esc, plural, t
+from app.bot.api_client import ApiClient
+from app.bot.messages import DEFAULT_LANG, Raw, card_text, cut, esc, plural, t
 from app.config import settings
 from app.shared.schemas import MAX_RETRIES
 
@@ -112,6 +114,10 @@ def results_text(items: list[dict], offset: int, total: int, q: str | None) -> s
     return "\n".join(lines)
 
 
+def tag_names(v: dict) -> list[str]:
+    return list(dict.fromkeys((v.get("ai_tags") or []) + (v.get("user_tags") or [])))
+
+
 def tags_text(vid: int, names: list[str]) -> str:
     return t(DEFAULT_LANG, "tags_screen" if names else "tags_screen_empty", id=vid)
 
@@ -157,3 +163,22 @@ async def edit_markup(bot, chat_id: int, message_id: int, markup) -> None:
     except TelegramBadRequest:
         # The message is not modified or gone, so there is nothing to show.
         pass
+
+
+async def show_card(bot, chat: int, msg: int, v: dict, *, expanded=False, back=False) -> None:
+    await edit(bot, chat, msg, card_text(DEFAULT_LANG, v), card_kb(v, expanded=expanded, back=back))
+
+
+async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: int, msg: int, q: str | None, offset: int = 0) -> None:
+    data = await (api.search(tg, q, PAGE, offset) if q else api.list_videos(tg, PAGE, offset))
+    if not data["items"] and offset > 0:
+        offset = 0
+        data = await (api.search(tg, q, PAGE, 0) if q else api.list_videos(tg, PAGE, 0))
+    await state.update_data(search={"q": q, "offset": offset})
+    if not data["items"]:
+        text = t(DEFAULT_LANG, "results_none" if q else "results_empty_archive")
+        kb = back_kb() if q is None else home_kb()
+        await edit(bot, chat, msg, text, kb)
+        return
+    await edit(bot, chat, msg, results_text(data["items"], offset, data["total"], q),
+               results_kb(data["items"], offset, data["total"]))

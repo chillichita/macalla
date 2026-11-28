@@ -647,7 +647,7 @@ def test_main_includes_commands_router_before_handlers_router(monkeypatch):
     import redis.asyncio
     from bot_support import FakeRedis
 
-    from app.bot import commands, handlers
+    from app.bot import commands, handlers, modes
     from app.bot import main as bot_main
     from app.config import settings
 
@@ -703,6 +703,8 @@ def test_main_includes_commands_router_before_handlers_router(monkeypatch):
 
     assert commands.router in included and handlers.router in included
     assert included.index(commands.router) < included.index(handlers.router)
+    # Text typed in a wait mode must not reach the commands or the link intake first.
+    assert included.index(modes.router) < included.index(commands.router)
 
 
 @asynccontextmanager

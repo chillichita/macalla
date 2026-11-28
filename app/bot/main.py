@@ -8,7 +8,7 @@ from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import BotCommand
 from redis.asyncio import Redis
 
-from app.bot import callbacks, commands, events
+from app.bot import callbacks, commands, events, modes
 from app.bot.access import AccessMiddleware
 from app.bot.api_client import ApiClient
 from app.bot.handlers import router
@@ -31,8 +31,9 @@ async def main() -> None:
     # Redis FSM storage keeps the screen state and wait modes across restarts.
     dp = Dispatcher(storage=RedisStorage.from_url(settings.redis_url))
     dp.update.outer_middleware(AccessMiddleware())
-    # Include callbacks first, so that a message in a wait mode never reaches the link intake.
     dp.include_router(callbacks.router)
+    # Include modes before the other message routers, so that a message in a wait mode never reaches the link intake.
+    dp.include_router(modes.router)
     # Include commands before handlers, whose F.text filter would swallow them.
     dp.include_router(commands.router)
     dp.include_router(router)

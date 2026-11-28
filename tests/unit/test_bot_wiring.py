@@ -23,7 +23,7 @@ def _settings(monkeypatch):
 
 
 def setup():
-    from app.bot import callbacks, commands, handlers
+    from app.bot import callbacks, commands, handlers, modes
     from app.bot.access import AccessMiddleware
 
     calls = []
@@ -44,7 +44,7 @@ def setup():
     )
     dp = Dispatcher(storage=MemoryStorage())
     dp.update.outer_middleware(AccessMiddleware())
-    for r in (callbacks.router, commands.router, handlers.router):
+    for r in (callbacks.router, modes.router, commands.router, handlers.router):
         # The routers are module singletons, so detach them from the previous test's dispatcher.
         r._parent_router = None
         dp.include_router(r)
@@ -69,9 +69,9 @@ def feed(dp, bot, *updates):
         for u in updates:
             await dp.feed_update(bot, u)
         await asyncio.sleep(0)
-        from app.bot import callbacks
+        from app.bot import modes
 
-        for t in list(callbacks._tasks):
+        for t in list(modes._tasks):
             t.cancel()
 
     asyncio.run(go())
