@@ -20,7 +20,7 @@ HOP_TIMEOUT = 10
 # This caps the whole resolve, so that a slow server cannot hold a thread for every hop and method timeout.
 TOTAL_TIMEOUT = 20
 # Accept ASCII digits without leading zeros, so that one video always gives one hash.
-_VIDEO_PATH = re.compile(r"^/@([\w.\-]{0,64})/video/([1-9][0-9]{0,24})/?$", re.ASCII)
+_POST_PATH = re.compile(r"^/@([\w.\-]{0,64})/(video|photo)/([1-9][0-9]{0,24})/?$", re.ASCII)
 # urlsplit silently drops newlines and tabs, and http.client rejects them.
 _BAD_CHARS = re.compile(r"[\x00-\x20\x7f]")
 
@@ -46,10 +46,13 @@ def check_host(url: str) -> str:
 
 
 def parse_video(url: str) -> tuple[str, str]:
-    m = _VIDEO_PATH.match(urlsplit(url).path)
+    m = _POST_PATH.match(urlsplit(url).path)
     if not m:
         raise ApiError(422, "invalid_url")
-    return m.group(1), m.group(2)
+    user, kind, video_id = m.groups()
+    if kind == "photo":
+        raise ApiError(422, "photo_unsupported")
+    return user, video_id
 
 
 def canonical_url(user: str, video_id: str) -> str:
@@ -101,8 +104,8 @@ def resolve_short_link(url: str) -> str:
         if check_host(nxt) not in SHORT_HOSTS:
             try:
                 parse_video(nxt)
-            except ApiError:
-                raise ApiError(422, "unresolved_link")
+            except ApiError as e:
+                raise e if e.code == "photo_unsupported" else ApiError(422, "unresolved_link")
             return nxt
         cur = nxt
     raise ApiError(422, "unresolved_link")

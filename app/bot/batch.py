@@ -26,7 +26,7 @@ def _reason(v: dict) -> Raw:
 
 
 async def _accept(api, store, tg: int, links: list[str]) -> dict:
-    r = {"track": [], "dups": [], "unsupported": 0, "bad": 0, "failed": 0, "rate": None, "rest": []}
+    r = {"track": [], "dups": [], "unsupported": 0, "photo": 0, "bad": 0, "failed": 0, "rate": None, "rest": []}
     for n, url in enumerate(links):
         if is_unsupported(url):
             r["unsupported"] += 1
@@ -37,7 +37,7 @@ async def _accept(api, store, tg: int, links: list[str]) -> dict:
             if e.status == 429 or e.code == "rate_limited":
                 r["rate"], r["rest"] = e.retry_after or 60, links[n:]
                 break
-            r["bad" if e.code in BAD_LINK else "failed"] += 1
+            r["photo" if e.code == "photo_unsupported" else "bad" if e.code in BAD_LINK else "failed"] += 1
             continue
         except Exception as e:
             log.error("batch post_link crashed: %s", type(e).__name__)
@@ -67,6 +67,8 @@ def _summary(r: dict, finals: dict[int, dict], pending: set[int], n_links: int) 
         lines.append("\n" + t(DEFAULT_LANG, "batch_dups", ids=", ".join(f"#{i}" for i in r["dups"])))
     if r["unsupported"]:
         lines.append(t(DEFAULT_LANG, "batch_unsupported", n=r["unsupported"]))
+    if r["photo"]:
+        lines.append(t(DEFAULT_LANG, "batch_photo", n=r["photo"]))
     if r["bad"]:
         lines.append(t(DEFAULT_LANG, "batch_not_tiktok", n=r["bad"]))
     if pending:

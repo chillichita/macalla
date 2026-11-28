@@ -63,7 +63,6 @@ def test_parse_video_video_path_returns_user_and_id(url):
 
 @pytest.mark.parametrize("url", [
     "https://www.tiktok.com/@alice",
-    "https://www.tiktok.com/@alice/photo/" + VID,
     "https://www.tiktok.com/@alice/live",
     "https://www.tiktok.com/@alice/video/",
     "https://www.tiktok.com/@alice/video/abc",
@@ -153,7 +152,6 @@ def test_validate_and_hash_short_link_resolving_to_non_video_is_422():
     "https://93.184.216.34/@a/video/1",
     "https://www.tiktok.com:8080/@a/video/1",
     "https://www.tiktok.com/@alice",
-    "https://www.tiktok.com/@alice/photo/1",
     "https://www.tiktok.com/@alice/video/1?" + "x" * 2100,
     "",
 ])

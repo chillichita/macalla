@@ -110,7 +110,6 @@ def test_full_link_does_not_call_resolver(api):
     "https://93.184.216.34/@a/video/1",
     "https://www.tiktok.com:8080/@a/video/1",
     "https://www.tiktok.com/@alice",
-    "https://www.tiktok.com/@alice/photo/1",
     "https://www.tiktok.com/@a/video/1?" + "x" * 2100,
 ])
 def test_invalid_url_is_422_and_creates_nothing(api, url):

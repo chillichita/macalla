@@ -16,6 +16,7 @@ MESSAGES = {
     "invalid_url": "Not a supported TikTok video link",
     "host_not_allowed": "Link host is not allowed",
     "unresolved_link": "Link could not be resolved to a TikTok video",
+    "photo_unsupported": "Photo posts are not supported yet",
     "invalid_tags": "Invalid tags",
     "invalid_request": "Invalid request",
     "resolve_failed": "Could not resolve the link, try again later",

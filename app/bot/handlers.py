@@ -29,6 +29,8 @@ def is_allowed(message: Message) -> bool:
 def _error_key(e: BotApiError) -> str:
     if e.code in batch.BAD_LINK:
         return "err_bad_link"
+    if e.code == "photo_unsupported":
+        return "err_photo"
     if e.code == "resolve_failed":
         return "err_resolve"
     if e.code in UNAVAILABLE or (e.status >= 500 and e.code == "unknown"):
