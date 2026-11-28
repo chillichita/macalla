@@ -2,7 +2,7 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import delete, exists, func, literal_column, select, update
+from sqlalchemy import delete, exists, func, literal_column, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -87,6 +87,28 @@ async def _owned(s: AsyncSession, user: User, video_id: int, lock: bool = False)
     return v
 
 
+def _contains(column, text: str):
+    esc = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return column.ilike(f"%{esc}%", escape="\\")
+
+
+def _has_tag(user: User, name_matches):
+    return exists().where(
+        VideoTag.video_id == Video.id, VideoTag.removed.is_(False), Tag.id == VideoTag.tag_id,
+        Tag.user_id == user.id, name_matches,
+    )
+
+
+def _search(user: User, q: str):
+    match = _contains(literal_column(SEARCH_EXPR), q)
+    name, needle = Tag.name, q
+    if q.startswith("#"):
+        # Cards show a tag as #two_words, so both sides are compared with "_" in place of spaces.
+        name, needle = func.replace(Tag.name, " ", "_"), q.lstrip("#").strip().replace(" ", "_")
+    # An empty needle would match every tag.
+    return or_(match, _has_tag(user, _contains(name, needle))) if needle else match
+
+
 @router.post("/api/links", response_model=LinkResult)
 async def create_link(
     body: LinkCreate,
@@ -145,17 +167,13 @@ async def list_videos(
         raise ApiError(422, "invalid_request")
     where = [Video.user_id == user.id]
     if q:
-        esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        where.append(literal_column(SEARCH_EXPR).ilike(f"%{esc}%", escape="\\"))
+        where.append(_search(user, q))
     if status:
         where.append(Video.status == status)
     if unnotified:
         where += [Video.status.in_(FINAL_STATUSES), Video.notified_at.is_(None)]
     for name in normalize_tags(tag):
-        where.append(exists().where(
-            VideoTag.video_id == Video.id, VideoTag.removed.is_(False), Tag.id == VideoTag.tag_id,
-            Tag.user_id == user.id, Tag.name == name,
-        ))
+        where.append(_has_tag(user, Tag.name == name))
     total = (await s.execute(select(func.count()).select_from(Video).where(*where))).scalar_one()
     videos = (await s.execute(
         select(Video).where(*where).order_by(Video.created_at.desc(), Video.id.desc()).limit(limit).offset(offset)

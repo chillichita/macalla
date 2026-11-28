@@ -90,9 +90,10 @@ def test_search_finds_substring_in_user_note(api):
     assert search(api, "to CALL") == [v]
 
 
-def test_search_does_not_match_title(api):
-    api.seed_video(title="UniqueTitleOnly", transcript="x")
-    assert search(api, "uniquetitleonly") == []
+def test_search_finds_substring_in_title(api):
+    v = api.seed_video(title="UniqueTitleOnly", transcript="x")
+    api.seed_video(title="other", transcript="x")
+    assert search(api, "uniquetitle") == [v]
 
 
 def test_search_percent_is_literal(api):

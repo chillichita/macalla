@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Base, User, Video
 
-SEARCH = "(coalesce(transcript,'') || ' ' || coalesce(ai_summary,'') || ' ' || coalesce(user_note,''))"
+SEARCH = (
+    "(coalesce(title,'') || ' ' || coalesce(transcript,'') || ' ' || coalesce(ai_summary,'')"
+    " || ' ' || coalesce(user_note,''))"
+)
 
 
 def hsh(c="a"):
@@ -151,7 +154,7 @@ def test_search_uses_trigram_index(s):
 def test_search_index_definition(s):
     d = s.execute(text("select indexdef from pg_indexes where indexname = 'ix_videos_search_trgm'")).scalar().lower()
     assert "using gin" in d and "gin_trgm_ops" in d
-    for col in ("transcript", "ai_summary", "user_note"):
+    for col in ("title", "transcript", "ai_summary", "user_note"):
         assert col in d
 
 
