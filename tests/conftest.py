@@ -33,7 +33,7 @@ def pytest_collection_modifyitems(items):
 
 class FakeStore:
     def __init__(self):
-        self.msgs, self.batch = {}, set()
+        self.msgs, self.batch, self.prev = {}, set(), {}
 
     async def set_msg(self, vid, chat, msg):
         self.msgs[vid] = (chat, msg)
@@ -49,6 +49,17 @@ class FakeStore:
 
     async def end_batch(self, vid):
         self.batch.discard(vid)
+
+    # Deleting an entry from prev stands for the expiry of its TTL.
+    async def set_prev_note(self, telegram_id, video_id, note):
+        old = self.prev.get((telegram_id, video_id))
+        ver = old["ver"] + 1 if old else 1
+        self.prev[(telegram_id, video_id)] = {"note": note, "ver": ver}
+        return ver
+
+    async def get_prev_note(self, telegram_id, video_id):
+        entry = self.prev.get((telegram_id, video_id))
+        return dict(entry) if entry else None
 
 
 @pytest.fixture(scope="session")
