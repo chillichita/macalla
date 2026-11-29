@@ -125,7 +125,7 @@ def test_results_number_button_opens_that_video_in_the_same_message_with_the_way
     ],
 )
 def test_results_line_of_an_untitled_failed_video_is_number_and_short_reason(code, reason):
-    w = B(video(41, title=None, status="error", error_reason=code))
+    w = B(video(41, title=None, author=None, status="error", error_reason=code))
 
     m = w.show("errors")
 

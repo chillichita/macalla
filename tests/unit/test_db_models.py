@@ -14,7 +14,7 @@ def test_tables_and_columns():
     assert {
         "id", "user_id", "url_hash", "url", "source", "source_channel", "import_batch_id", "status",
         "error_reason", "retry_count", "title", "author", "duration_sec", "transcript", "transcript_model",
-        "language", "transcript_confidence", "ai_summary", "user_note", "edited_by_user", "created_at", "updated_at",
+        "language", "transcript_confidence", "ai_summary", "ai_title", "user_note", "edited_by_user", "created_at", "updated_at",
         "notified_at",
         "llm_input_tokens", "llm_output_tokens",
     } == set(T["videos"].c.keys())

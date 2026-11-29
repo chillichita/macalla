@@ -150,7 +150,7 @@ def test_search_uses_trigram_index(s):
 def test_search_index_definition(s):
     d = s.execute(text("select indexdef from pg_indexes where indexname = 'ix_videos_search_trgm'")).scalar().lower()
     assert "using gin" in d and "gin_trgm_ops" in d
-    for col in ("title", "author", "transcript", "ai_summary", "user_note"):
+    for col in ("title", "ai_title", "author", "transcript", "ai_summary", "user_note"):
         assert col in d
 
 

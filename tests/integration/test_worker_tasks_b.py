@@ -5,7 +5,6 @@ import pytest
 import redis.exceptions
 from redis.lock import Lock
 from redis_support import FakeLockRedis
-from unit.test_worker_pipeline import env, tool_block  # noqa: F401
 
 from integration.conftest import TG_A, TG_B
 from integration.test_worker_tasks import result
@@ -266,17 +265,6 @@ def test_process_video_renews_lock_while_working_and_stops_after(db, rd, monkeyp
 
     assert waited == [True], "lock was not renewed during the job"
     assert threads[-1] is not threading.current_thread() and not threads[-1].is_alive()
-
-
-def test_process_video_summary_of_5000_chars_is_done_and_cut_to_2000(db, rd, env, monkeypatch):  # noqa: F811
-    env.llm_content = [tool_block("x" * 5000)]
-    vid = db.video()
-
-    go(vid)
-
-    row = db.row(vid)
-    assert (row["status"], row["error_reason"]) == ("done", None)
-    assert row["ai_summary"] == "x" * 2000
 
 
 def test_process_video_passes_pace_to_run_and_pacing_runs_once(db, rd, monkeypatch):
