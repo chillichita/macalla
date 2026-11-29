@@ -17,7 +17,7 @@ class FakeRun:
     def __init__(self, outcome, partial=None):
         self.outcome, self.partial, self.calls, self.pace = outcome, partial, [], None
 
-    def __call__(self, url, existing_tags, on_transcript=None, pace=None):
+    def __call__(self, url, existing_tags, on_transcript=None, pace=None, **kw):
         self.calls.append(url)
         self.pace = pace
         if self.partial is not None and on_transcript is not None:
@@ -216,7 +216,7 @@ def test_process_video_takes_lock_before_run(db, rd, monkeypatch):
     seen = []
     orig = fake.__call__
 
-    def spy(url, existing_tags, on_transcript=None, pace=None):
+    def spy(url, existing_tags, on_transcript=None, pace=None, **kw):
         seen.append(list(rd.data))
         return orig(url, existing_tags, on_transcript=on_transcript, pace=pace)
 
@@ -246,7 +246,7 @@ def test_process_video_renews_lock_while_working_and_stops_after(db, rd, monkeyp
         real(lock)
         renewed.set()
 
-    def run(url, existing_tags, on_transcript=None, pace=None):
+    def run(url, existing_tags, on_transcript=None, pace=None, **kw):
         waited.append(renewed.wait(2))
         if outcome == "raises":
             raise PipelineError("download_failed")
@@ -272,7 +272,7 @@ def test_process_video_passes_pace_to_run_and_pacing_runs_once(db, rd, monkeypat
     fake = start(monkeypatch, result(), retries_left=2)
     orig = fake.__call__
 
-    def calling(url, existing_tags, on_transcript=None, pace=None):
+    def calling(url, existing_tags, on_transcript=None, pace=None, **kw):
         assert callable(pace)
         pace()
         return orig(url, existing_tags, on_transcript=on_transcript, pace=pace)

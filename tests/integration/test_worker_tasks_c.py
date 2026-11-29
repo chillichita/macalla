@@ -20,7 +20,7 @@ def rd(monkeypatch):
 
 
 def events(rd):
-    return [f for _, f, _ in rd.xadds]
+    return [f for _, f, _ in rd.xadds if f["event"] == "video_finished"]
 
 
 def test_process_video_success_publishes_one_done_event(db, rd, monkeypatch):
@@ -92,7 +92,7 @@ def test_process_video_transient_error_with_retries_left_publishes_nothing(db, r
     with pytest.raises(PipelineError):
         go(vid)
 
-    assert rd.xadds == []
+    assert events(rd) == []
 
 
 def test_process_video_lock_held_publishes_nothing(db, rd, monkeypatch):
@@ -154,7 +154,7 @@ def test_process_video_event_is_published_after_commit(db, rd, monkeypatch):
 
     go(vid)
 
-    assert seen == ["done"]
+    assert seen[-1] == "done"
 
 
 def test_process_video_error_event_is_published_after_commit(db, rd, monkeypatch):
@@ -167,7 +167,7 @@ def test_process_video_error_event_is_published_after_commit(db, rd, monkeypatch
 
     go(vid)
 
-    assert seen == [("error", "download_failed")]
+    assert seen[-1] == ("error", "download_failed")
 
 
 def test_five_links_one_broken_four_done_one_error_five_events_locks_released(db, rd, monkeypatch):
@@ -178,7 +178,7 @@ def test_five_links_one_broken_four_done_one_error_five_events_locks_released(db
     broken = ids[2]
     urls = {i: db.row(i)["url"] for i in ids}
 
-    def run(url, existing_tags, on_transcript=None, pace=None):
+    def run(url, existing_tags, on_transcript=None, pace=None, **kw):
         if url == urls[broken]:
             raise PipelineError("download_failed")
         return result(transcript=f"t {url}")

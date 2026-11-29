@@ -290,7 +290,7 @@ def test_retry_press_toasts_and_turns_the_card_into_accepted():
     result = w.tap(CARD, "Повторить")
 
     assert result.toast == "✅ Поставлено на повторную обработку"
-    assert lines(w.chat.msgs[CARD].text) == ["Принято #4", "⏳ Обрабатываю…", "Скачиваю, распознаю речь, пишу резюме"]
+    assert lines(w.chat.msgs[CARD].text) == ["Принято #4", "⏳ В очереди"]
     assert w.store.msgs[VID] == (ALLOWED, CARD)
     assert w.api.names("retry_video") == [("retry_video", ALLOWED, VID)]
 

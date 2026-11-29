@@ -135,7 +135,7 @@ def test_retry_command_sends_accepted_and_remembers_the_message():
     new = w.command("retry", "4")
 
     (m,) = new
-    assert lines(m.text) == ["Принято #4", "⏳ Обрабатываю…", "Скачиваю, распознаю речь, пишу резюме"]
+    assert lines(m.text) == ["Принято #4", "⏳ В очереди"]
     assert w.store.msgs[VID] == (ALLOWED, m.id)
     assert writes(w) == [("retry_video", ALLOWED, VID)]
 
@@ -149,7 +149,7 @@ def test_retry_command_accepted_message_later_becomes_the_card():
 
     run(deliver(w.bot, w.api, ALLOWED, VID, w.store))
 
-    assert "Борщ" in w.text(m.id) and "Обрабатываю" not in w.text(m.id)
+    assert "Борщ" in w.text(m.id) and "В очереди" not in w.text(m.id)
 
 
 @pytest.mark.parametrize("args", [None, "", "abc", "0", "-1", "#4", "1.5", "1234567890"])

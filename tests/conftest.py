@@ -47,6 +47,10 @@ class FakeStore:
     async def msg_has_back(self, vid):
         return vid in self.back
 
+    async def forget_msg(self, vid):
+        self.msgs.pop(vid, None)
+        self.back.discard(vid)
+
     async def set_batch(self, vid):
         self.batch.add(vid)
 

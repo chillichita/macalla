@@ -19,7 +19,7 @@ from unit.test_bot_ux_a_base import (
 )
 
 ACCEPTING = "⏳ Принимаю ссылку…"
-ACCEPTED = ["Принято #13", "⏳ Обрабатываю…", "Скачиваю, распознаю речь, пишу резюме"]
+ACCEPTED = ["Принято #13", "⏳ В очереди"]
 
 
 @pytest.fixture(autouse=True)

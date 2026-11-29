@@ -21,7 +21,7 @@ class FakeRun:
     def __init__(self, outcome, partial=None, hook=None):
         self.outcome, self.partial, self.hook, self.calls = outcome, partial, hook, []
 
-    def __call__(self, url, existing_tags, on_transcript=None, pace=None):
+    def __call__(self, url, existing_tags, on_transcript=None, pace=None, **kw):
         self.calls.append((url, list(existing_tags)))
         if self.partial is not None and on_transcript is not None:
             on_transcript(self.partial)
