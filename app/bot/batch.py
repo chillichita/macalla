@@ -49,6 +49,9 @@ async def _accept(api, store, tg: int, links: list[str]) -> dict:
         if res.get("duplicate") and not res.get("requeued") and res.get("status") in FINAL_STATUSES:
             r["dups"].append(res["id"])
             continue
+        # Once the batch stops waiting, a stage must not find the message of an earlier attempt.
+        if res.get("requeued"):
+            await store.forget_msg(res["id"])
         await store.set_batch(res["id"])
         r["track"].append(res["id"])
     return r

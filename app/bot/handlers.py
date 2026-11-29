@@ -101,6 +101,8 @@ async def _one_link(message: Message, api: ApiClient, bot, store, url: str, left
         return True
     sent = await ui.try_answer(message, t(DEFAULT_LANG, "receiving"))
     text, markup, vid, go_on = await _link_reply(api, message.from_user.id, url, left)
+    if vid is not None:
+        await store.forget_msg(vid)
     shown = await ui.report(message, bot, sent, text, markup)
     if shown and vid is not None:
         await store.set_msg(vid, shown.chat.id, shown.message_id)

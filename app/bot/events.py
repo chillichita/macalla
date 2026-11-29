@@ -16,7 +16,7 @@ from app.bot import ui
 from app.bot.api_client import BotApiError
 from app.bot.messages import DEFAULT_LANG, card_text, t
 from app.config import settings
-from app.shared.schemas import FINAL_STATUSES
+from app.shared.schemas import FINAL_STATUSES, STAGES
 
 log = logging.getLogger("macalla.bot")
 GROUP, CONSUMER = "bot", "bot-1"
@@ -89,14 +89,33 @@ async def deliver(bot, api, telegram_id: int, video_id: int, store) -> str:
         return "sent"
 
 
-def _parse(fields: dict) -> tuple[int, int] | None:
+async def show_stage(bot, api, telegram_id: int, video_id: int, stage: str, store) -> None:
+    """Show a stage in the accepted message; a stage is stale soon, so a failure is not retried."""
+    try:
+        # Under the card lock a stage cannot overwrite a card that is being sent.
+        async with _lock():
+            msg = await store.get_msg(video_id)
+            if not msg or await store.in_batch(video_id):
+                return
+            if (await api.get_video(telegram_id, video_id)).get("status") in FINAL_STATUSES:
+                return
+            await ui.edit(bot, msg[0], msg[1], t(DEFAULT_LANG, f"stage_{stage}", id=video_id))
+    except Exception as e:
+        log.warning("stage of video %s not shown: %s", video_id, type(e).__name__)
+
+
+def _parse(fields: dict) -> tuple[int, int, str | None] | None:
+    """Return the video, the user and the stage, which is None for a finished video."""
     try:
         # Redis returns None for an entry trimmed from the stream.
         if not isinstance(fields, dict):
             return None
-        if fields.get("schema_version") != "1" or fields.get("event") != "video_finished":
+        if fields.get("schema_version") != "1" or fields.get("event") not in ("video_finished", "video_stage"):
             return None
-        return int(fields["video_id"]), int(fields["telegram_id"])
+        stage = fields["stage"] if fields["event"] == "video_stage" else None
+        if stage is not None and stage not in STAGES:
+            return None
+        return int(fields["video_id"]), int(fields["telegram_id"]), stage
     except (KeyError, ValueError, TypeError):
         return None
 
@@ -107,8 +126,11 @@ async def handle_entry(bot, api, entry_id: str, fields: dict, now=time.time, sle
     if ev is None:
         log.warning("event %s ignored: unknown or malformed", entry_id)
         return True
-    video_id, telegram_id = ev
+    video_id, telegram_id, stage = ev
     if telegram_id not in settings.allowed_user_ids:
+        return True
+    if stage:
+        await show_stage(bot, api, telegram_id, video_id, stage, store)
         return True
     try:
         await deliver(bot, api, telegram_id, video_id, store)

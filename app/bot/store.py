@@ -29,6 +29,10 @@ class Store:
     async def msg_has_back(self, video_id: int) -> bool:
         return str(await self._r.get(f"macalla:bot:msg:{video_id}")).endswith(":back")
 
+    # A new attempt must not write its stages into the message of an earlier one.
+    async def forget_msg(self, video_id: int) -> None:
+        await self._r.delete(f"macalla:bot:msg:{video_id}")
+
     async def set_batch(self, video_id: int) -> None:
         await self._r.set(f"macalla:bot:batch:{video_id}", "1", ex=BATCH_TTL)
 

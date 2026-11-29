@@ -315,6 +315,7 @@ async def a_retry(c: Ctx) -> None:
             await a_redraw(c)
             return
         raise
+    await c.store.forget_msg(c.cb.v)
     await c.ack(t(DEFAULT_LANG, "toast_retried"))
     if await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, "accepted", id=c.cb.v), None):
         await c.store.set_msg(c.cb.v, c.chat, c.msg, back=await c.back())
