@@ -48,12 +48,14 @@ class Ctx:
             except TelegramBadRequest:
                 pass
 
+    def has_button(self, action: str) -> bool:
+        rows = getattr(getattr(self.cq.message, "reply_markup", None), "inline_keyboard", None) or []
+        return any(f":{action}:" in (getattr(b, "callback_data", None) or "") for r in rows for b in r)
+
     async def back(self) -> bool:
         """Tell whether a card in this message needs the way back to results."""
-        rows = getattr(getattr(self.cq.message, "reply_markup", None), "inline_keyboard", None) or []
         # The button itself still tells it for a message too old to be remembered.
-        shown = any(":bk" in (getattr(b, "callback_data", None) or "") for r in rows for b in r)
-        return shown or await ui.from_results(self.state, self.chat, self.msg)
+        return self.has_button("bk") or await ui.from_results(self.state, self.chat, self.msg)
 
     async def show_gone(self) -> None:
         await ui.edit(self.bot, self.chat, self.msg, t(DEFAULT_LANG, "gone", id=self.cb.v), ui.gone_kb(await self.back()))
@@ -318,8 +320,13 @@ async def a_retry(c: Ctx) -> None:
         await c.store.set_msg(c.cb.v, c.chat, c.msg, back=await c.back())
 
 
-async def _results(c: Ctx, q: str | None, offset: int = 0, errors: bool = False) -> None:
-    await results.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, q, offset, errors=errors)
+async def _results(c: Ctx, q: str | None, offset: int = 0, errors: bool = False, processing: bool = False) -> None:
+    await results.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, q, offset, errors=errors,
+                               processing=processing)
+
+
+async def _tag_index(c: Ctx, offset: int = 0) -> None:
+    await results.show_tag_index(c.bot, c.api, c.state, c.tg, c.chat, c.msg, offset)
 
 
 async def _tag_list(c: Ctx, view: dict, tag: str, offset: int = 0) -> None:
@@ -341,14 +348,37 @@ async def _tag_view(c: Ctx) -> dict | None:
 
 
 async def a_page(c: Ctx) -> None:
-    if c.cb.v == 2:
-        view = await _tag_view(c)
+    if c.cb.v == results.PAGE_OF_TAG:
+        view = await results.list_view(c.state, c.chat, c.msg)
         if view and view.get("tag"):
             await _tag_list(c, view, view["tag"], c.cb.i)
+        # A list opened from the tag screen can start over there once its tag is no longer remembered.
+        elif c.has_button("tb"):
+            await _tag_index(c)
+        else:
+            await c.ack(t(DEFAULT_LANG, "toast_stale_search"))
         return
-    errors = c.cb.v == 1
-    q = None if errors else (await _list_view(c)).get("q")
-    await _results(c, q, c.cb.i, errors)
+    errors, processing = c.cb.v == 1, c.cb.v == 3
+    q = None if errors or processing else (await _list_view(c)).get("q")
+    await _results(c, q, c.cb.i, errors, processing)
+
+
+async def a_open_tag(c: Ctx) -> None:
+    view = await results.list_view(c.state, c.chat, c.msg)
+    if not view or "tags_at" not in view:
+        await _tag_index(c)
+        return
+    # The names of another page may already be stored while this keyboard is still on screen.
+    if view["tags_at"] != c.cb.v or c.cb.i >= len(view["names"]):
+        await _tag_index(c, c.cb.v)
+        return
+    await _tag_list(c, view, view["names"][c.cb.i])
+
+
+async def a_to_tags(c: Ctx) -> None:
+    # The last list opened may belong to another message, so a forgotten one starts at the first page.
+    view = await results.list_view(c.state, c.chat, c.msg) or {}
+    await _tag_index(c, view.get("tags_at", 0))
 
 
 async def a_tag_results(c: Ctx) -> None:
@@ -372,7 +402,7 @@ async def a_search_word(c: Ctx) -> None:
 
 
 async def a_filter(c: Ctx) -> None:
-    await _results(c, None, errors=c.cb.i == 1)
+    await _results(c, None, errors=c.cb.i == 1, processing=c.cb.i == 2)
 
 
 async def a_archive(c: Ctx) -> None:
@@ -403,7 +433,7 @@ async def a_back(c: Ctx) -> None:
     if view.get("tag"):
         await _tag_list(c, view, view["tag"], view["tag_offset"])
         return
-    await _results(c, view.get("q"), view.get("offset", 0), view.get("errors", False))
+    await _results(c, view.get("q"), view.get("offset", 0), view.get("errors", False), view.get("processing", False))
 
 
 # "mo", "ls" and "tt" come from keyboards that are no longer sent; they redraw the current screen.
@@ -416,6 +446,7 @@ _ACTIONS = {
     "dl": a_delete_preview, "dn": a_delete_cancel, "dy": a_delete, "rt": a_retry,
     "pg": a_page, "fl": a_filter, "ar": a_archive, "op": a_open, "bo": a_send_card, "kv": a_send_card, "ag": a_write_again, "bk": a_back,
     "sw": a_search_word, "st": a_tag_results, "sb": a_to_search,
+    "tl": lambda c: _tag_index(c, c.cb.i), "to": a_open_tag, "tb": a_to_tags,
 }
 
 

@@ -18,6 +18,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "/search борщ — сразу искать «борщ»\n"
             "/archive — все видео\n"
             "/errors — видео, которые не обработались\n"
+            "/tags — видео по тегам\n"
             "/help — этот список\n\n"
             "<b>Команды с номером видео</b> (номер виден на карточке: #30)\n"
             "/note 30 — заметка: посмотреть, дописать, заменить, стереть\n"
@@ -35,8 +36,8 @@ MESSAGES: dict[str, dict[str, str]] = {
             "Пришлите ссылку, можно до {max} в одном сообщении.\n\n"
             "Кнопки под полем ввода:\n"
             "«Архив» (/archive) — все ваши видео\n"
-            "«Найти» (/search) — поиск по слову\n"
-            "Можно и без кнопки: просто напишите слово.\n\n"
+            "«По тегам» (/tags) — видео по темам\n"
+            "Чтобы найти видео, просто напишите слово (или /search).\n\n"
             "/errors — что не обработалось\n"
             "/help — все команды\n\n"
             "{meta}"
@@ -72,6 +73,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         "results_head_all": "Архив: {total}",
         "results_head_errors": "Ошибки: {total}",
         "results_no_errors": "Ошибок нет",
+        "results_head_processing": "В обработке: {total}",
+        "results_idle": "Сейчас ничего не обрабатывается",
+        "index_head": "<b>Теги: {total}</b>\nНажмите тег, чтобы увидеть видео.",
+        "index_empty": "Тегов пока нет. Они появляются после обработки видео: пришлите ссылку на TikTok.",
+        "label_tag_count": "{tag} ({n})",
         "search_cancel": "Поиск отменён",
         "results_shown": "Показано {a}–{b} из {total}",
         "results_none": "Ничего не найдено. Попробуйте другое слово или пришлите ссылку.",
@@ -172,9 +178,12 @@ MESSAGES: dict[str, dict[str, str]] = {
         "btn_note_add": "Добавить",
         "btn_restore_note": "Вернуть прежнюю",
         "btn_find": "Найти",
+        "btn_by_tags": "По тегам",
+        "btn_to_tags": "◀ К тегам",
         "btn_archive": "Архив",
         "btn_filter_all": "Все",
         "btn_filter_errors": "Ошибки",
+        "btn_filter_processing": "В обработке",
         "btn_selected": "• {label}",
         "btn_prev": "◀ Раньше",
         "btn_next": "Ещё ▶",
@@ -187,6 +196,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "menu_search": "Найти видео",
         "menu_archive": "Все видео",
         "menu_errors": "Что не обработалось",
+        "menu_tags": "Видео по тегам",
         "menu_note": "Заметка к видео",
         "menu_tag": "Теги видео",
         "menu_delete": "Удалить видео",

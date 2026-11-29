@@ -48,6 +48,13 @@ async def on_archive(message: Message, api: ApiClient, bot, state: FSMContext) -
         await ui.guard(message, modes.open_results(message, api, state, bot, None))
 
 
+@router.message(Command("tags"))
+@router.message(F.text == ui.MENU_TAGS)
+async def on_tags(message: Message, api: ApiClient, bot, state: FSMContext) -> None:
+    if is_allowed(message):
+        await ui.guard(message, modes.open_tag_index(message, api, state, bot))
+
+
 @router.message(Command("errors"))
 async def on_errors(message: Message, api: ApiClient, bot, state: FSMContext) -> None:
     if is_allowed(message):

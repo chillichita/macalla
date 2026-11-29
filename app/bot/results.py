@@ -1,4 +1,4 @@
-"""Result lists: the archive, the errors, a search and the videos of one tag, each shown in one message."""
+"""Lists shown in one message each: the archive and its filters, a search, the tags and the videos of a tag."""
 
 import re
 
@@ -17,8 +17,16 @@ from app.bot.messages import (
     short_reason,
     t,
 )
+from app.shared.schemas import PROCESSING_STATUSES
 
 PAGE = 5
+TAG_PAGE = 10
+# The position is the "i" of the filter button; the first two are what buttons already in chats carry.
+FILTERS = ("all", "errors", "processing")
+FILTER_ROW = (0, 2, 1)
+# The "v" of a paging button names the list: a search or the archive, errors, the videos of a tag, processing.
+PAGE_OF_TAG = 2
+PAGE_OF_FILTER = (0, 1, 3)
 # A tag button is alone in its row, so it may be longer than the other labels.
 TAG_LABEL_MAX = 40
 FOUND_FIELDS = ("title", "author", "tag", "summary", "note", "transcript")
@@ -26,10 +34,10 @@ FOUND_FIELDS = ("title", "author", "tag", "summary", "note", "transcript")
 FOUND_MAX = 80
 
 
-def _filter_row(errors: bool) -> list:
-    labels = [t(DEFAULT_LANG, "btn_filter_all"), t(DEFAULT_LANG, "btn_filter_errors")]
-    return [ui.button(t(DEFAULT_LANG, "btn_selected", label=Raw(x)) if i == errors else x, a="fl", i=i)
-            for i, x in enumerate(labels)]
+def _filter_row(selected: int) -> list:
+    labels = [t(DEFAULT_LANG, f"btn_filter_{FILTERS[i]}") for i in FILTER_ROW]
+    return [ui.button(t(DEFAULT_LANG, "btn_selected", label=Raw(x)) if i == selected else x, a="fl", i=i)
+            for i, x in zip(FILTER_ROW, labels)]
 
 
 def _tag_button(i: int, tag: dict):
@@ -38,24 +46,32 @@ def _tag_button(i: int, tag: dict):
     return ui.button(t(DEFAULT_LANG, "label_only_tag", tag=name, n=tag["count"]), a="st", i=i)
 
 
-def results_kb(items: list[dict], offset: int, total: int, errors: bool | None, open_id: int | None = None,
-               tags: list[dict] | None = None, of_tag: bool = False) -> InlineKeyboardMarkup:
-    """errors is None for a search and a tag list, which have no archive filter; open_id is the video a number names."""
-    if errors is not None:
-        top = _filter_row(errors)
+def _paging(action: str, offset: int, total: int, page: int, v: int = 0) -> list:
+    nav = []
+    if offset > 0:
+        nav.append(ui.text_button("btn_prev", a=action, v=v, i=max(offset - page, 0)))
+    if offset + page < total:
+        nav.append(ui.text_button("btn_next", a=action, v=v, i=offset + page))
+    return nav
+
+
+def results_kb(items: list[dict], offset: int, total: int, selected: int | None, open_id: int | None = None,
+               tags: list[dict] | None = None, back: tuple[str, str] | None = None) -> InlineKeyboardMarkup:
+    """selected is the archive filter, None for a search and a tag list; back, as (text key, action), marks a tag list.
+
+    open_id is the video a number query names.
+    """
+    if selected is not None:
+        top = _filter_row(selected)
     elif open_id is not None:
         top = [ui.button(t(DEFAULT_LANG, "btn_open_video", id=open_id), a="op", v=open_id)]
     else:
         top = []
     numbers = [ui.button(f"#{v['id']}", a="op", v=v["id"]) for v in items]
-    flag = 2 if of_tag else int(bool(errors))
-    nav = []
-    if offset > 0:
-        nav.append(ui.text_button("btn_prev", a="pg", v=flag, i=max(offset - PAGE, 0)))
-    if offset + PAGE < total:
-        nav.append(ui.text_button("btn_next", a="pg", v=flag, i=offset + PAGE))
-    back = [ui.text_button("btn_to_search", a="sb")] if of_tag else []
-    return ui.keyboard(top, numbers, nav, *[[_tag_button(i, x)] for i, x in enumerate(tags or [])], back)
+    flag = PAGE_OF_TAG if back else PAGE_OF_FILTER[selected or 0]
+    nav = _paging("pg", offset, total, PAGE, flag)
+    below = [ui.text_button(back[0], a=back[1])] if back else []
+    return ui.keyboard(top, numbers, nav, *[[_tag_button(i, x)] for i, x in enumerate(tags or [])], below)
 
 
 def _found_line(match: dict | None) -> str | None:
@@ -103,6 +119,13 @@ async def _named_video(api: ApiClient, tg: int, q: str) -> dict | None:
         return None
 
 
+def _tag_count_button(offset: int, i: int, tag: dict):
+    count = t(DEFAULT_LANG, "label_tag_count", tag="", n=tag["count"])
+    # Only the name is cut, so that the number stays in sight.
+    name = Raw(cut(hashtag(tag["name"]), ui.LABEL_MAX - len(count), rstrip=False))
+    return ui.button(t(DEFAULT_LANG, "label_tag_count", tag=name, n=tag["count"]), a="to", v=offset, i=i)
+
+
 async def _page(fetch, offset: int) -> tuple[dict, int]:
     """Return a page and its offset, going back to the first one if this page has emptied."""
     data = await fetch(offset)
@@ -127,11 +150,14 @@ async def _remember_list(state: FSMContext, chat: int, msg: int, view: dict) -> 
 
 
 async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: int, msg: int, q: str | None, offset: int = 0,
-                       hint: str | None = None, errors: bool = False) -> None:
+                       hint: str | None = None, errors: bool = False, processing: bool = False) -> None:
+    selected = 1 if errors else 2 if processing else 0
+    status = "error" if errors else list(PROCESSING_STATUSES) if processing else None
+
     async def fetch(at: int) -> dict:
         if q:
             return await api.search(tg, q, PAGE, at)
-        return await api.list_videos(tg, PAGE, at, **({"status": "error"} if errors else {}))
+        return await api.list_videos(tg, PAGE, at, **({"status": status} if status else {}))
 
     named = await _named_video(api, tg, q) if q else None
     data, offset = await _page(fetch, offset)
@@ -144,41 +170,62 @@ async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: in
     items, total = data["items"], data["total"]
     # "Try another word" would mislead a user who has nothing saved yet.
     empty_archive = q and not items and not (await api.list_videos(tg, 1))["total"]
-    search = {"q": q, "offset": offset, "errors": errors}
+    search = {"q": q, "offset": offset, "errors": errors, **({"processing": True} if processing else {})}
     tags = (data.get("tags") or []) if q else []
     await state.update_data(search=search)
     await _remember_list(state, chat, msg, {**search, "names": [x["name"] for x in tags]})
     await ui.remember_results(state, chat, msg)
     if not items:
-        if empty_archive or not (q or errors):
+        if empty_archive or not (q or selected):
             await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_empty_archive"), None)
         elif q:
             await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_none"), None)
         else:
-            await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_no_errors"), ui.keyboard(_filter_row(True)))
+            key = "results_no_errors" if errors else "results_idle"
+            await ui.edit(bot, chat, msg, t(DEFAULT_LANG, key), ui.keyboard(_filter_row(selected)))
         return
     if q:
         head = t(DEFAULT_LANG, "results_head_q", q=cut(q, 60, collapse=True), total=total)
     else:
-        head = t(DEFAULT_LANG, "results_head_errors" if errors else "results_head_all", total=total)
+        head = t(DEFAULT_LANG, f"results_head_{FILTERS[selected]}", total=total)
     notes = tuple(t(DEFAULT_LANG, f"search_{x}") for x in ("truncated", "partial") if q and data.get(x))
     text = results_text(items, offset, total, head, search=bool(q), notes=notes)
-    kb = results_kb(items, offset, total, None if q else errors, named["id"] if named else None, tags)
+    kb = results_kb(items, offset, total, None if q else selected, named["id"] if named else None, tags)
     await ui.edit(bot, chat, msg, f"{hint}\n{text}" if hint else text, kb)
 
 
 async def show_tag(bot, api: ApiClient, state: FSMContext, tg: int, chat: int, msg: int, view: dict, tag: str,
                    offset: int = 0) -> None:
-    """Show the videos of one tag in a message that had search results; view holds that search."""
+    """Show the videos of one tag in place of a search or of the tag screen; view says which, to lead back there."""
     data, offset = await _page(lambda at: api.list_videos(tg, PAGE, at, tag=tag), offset)
-    search = {"q": view["q"], "offset": view["offset"], "errors": False, "tag": tag, "tag_offset": offset}
+    search = {"q": view.get("q"), "offset": view.get("offset", 0), "errors": False, "tag": tag, "tag_offset": offset}
+    # "tags_at" is the page of the tag screen the list was opened from.
+    if "tags_at" in view:
+        search["tags_at"] = view["tags_at"]
+    back = ("btn_to_tags", "tb") if "tags_at" in view else ("btn_to_search", "sb")
     await state.update_data(search=search)
     await _remember_list(state, chat, msg, {**view, **search})
     await ui.remember_results(state, chat, msg)
     items, total, name = data["items"], data["total"], hashtag(tag)
     if not items:
-        kb = ui.keyboard([ui.text_button("btn_to_search", a="sb")])
+        kb = ui.keyboard([ui.text_button(back[0], a=back[1])])
         await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_tag_empty", tag=name), kb)
         return
     text = results_text(items, offset, total, t(DEFAULT_LANG, "results_head_tag", tag=name, total=total))
-    await ui.edit(bot, chat, msg, text, results_kb(items, offset, total, None, of_tag=True))
+    await ui.edit(bot, chat, msg, text, results_kb(items, offset, total, None, back=back))
+
+
+async def show_tag_index(bot, api: ApiClient, state: FSMContext, tg: int, chat: int, msg: int, offset: int = 0) -> None:
+    """Show a page of the user's tags with the number of videos of each."""
+    data, offset = await _page(lambda at: api.list_tags(tg, TAG_PAGE, at), offset)
+    items, total = data["items"], data["total"]
+    # The message keeps the names, because a tag name does not fit into callback_data.
+    await _remember_list(state, chat, msg, {"names": [x["name"] for x in items], "tags_at": offset})
+    if not items:
+        await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "index_empty"), None)
+        return
+    shown = t(DEFAULT_LANG, "results_shown", a=offset + 1, b=offset + len(items), total=total)
+    buttons = [_tag_count_button(offset, i, x) for i, x in enumerate(items)]
+    rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
+    kb = ui.keyboard(*rows, _paging("tl", offset, total, TAG_PAGE))
+    await ui.edit(bot, chat, msg, f"{t(DEFAULT_LANG, 'index_head', total=total)}\n\n{shown}", kb)

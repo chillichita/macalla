@@ -130,11 +130,21 @@ async def _expire(bot, state: FSMContext, token: int, seconds: float) -> None:
         log.warning("mode timeout failed: %s", type(e).__name__)
 
 
+async def _searching(message: Message, state: FSMContext) -> Message:
+    """End any wait mode and send the message that a list will replace."""
+    await end_mode(state)
+    return await message.answer(t(DEFAULT_LANG, "searching"))
+
+
+async def open_tag_index(message: Message, api: ApiClient, state: FSMContext, bot) -> None:
+    sent = await _searching(message, state)
+    await results.show_tag_index(bot, api, state, message.from_user.id, sent.chat.id, sent.message_id)
+
+
 async def open_results(message: Message, api: ApiClient, state: FSMContext, bot, q: str | None, hint: str | None = None,
                        errors: bool = False) -> None:
     """End any wait mode, send a new message and turn it into the result list."""
-    await end_mode(state)
-    sent = await message.answer(t(DEFAULT_LANG, "searching"))
+    sent = await _searching(message, state)
     await results.show_results(bot, api, state, message.from_user.id, sent.chat.id, sent.message_id, q, hint=hint,
                                errors=errors)
 
@@ -250,7 +260,7 @@ async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext,
 
 
 # Commands and the bottom buttons are never input.
-_NOT_INPUT = F.text.startswith("/") | F.text.in_({ui.MENU_ARCHIVE, ui.MENU_FIND})
+_NOT_INPUT = F.text.startswith("/") | F.text.in_({ui.MENU_ARCHIVE, ui.MENU_TAGS, ui.MENU_FIND})
 
 
 # An earlier version waited for a search word in this state; any message ends it and is then handled as usual.

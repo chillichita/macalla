@@ -37,7 +37,9 @@ LABEL_MAX = 20
 # Remembered note screens, cards and result messages per user, the oldest dropped first.
 MAX_VIEWS = 10
 # The bottom buttons send their label as an ordinary text message.
-MENU_ARCHIVE, MENU_FIND = t(DEFAULT_LANG, "btn_archive"), t(DEFAULT_LANG, "btn_find")
+MENU_ARCHIVE, MENU_TAGS = t(DEFAULT_LANG, "btn_archive"), t(DEFAULT_LANG, "btn_by_tags")
+# A keyboard sent by an earlier version stays in the chat with this button until a new one replaces it.
+MENU_FIND = t(DEFAULT_LANG, "btn_find")
 # The position of a prompt here is the "i" of the "write again" button.
 ASKS = ("note_ask", "note_append", "note_replace", "tag_ask")
 # The position is the "i" of the Cancel button; the first three are what buttons already in chats carry.
@@ -164,7 +166,7 @@ def delete_kb(vid: int) -> InlineKeyboardMarkup:
 
 
 def reply_kb() -> ReplyKeyboardMarkup:
-    row = [KeyboardButton(text=MENU_ARCHIVE), KeyboardButton(text=MENU_FIND)]
+    row = [KeyboardButton(text=MENU_ARCHIVE), KeyboardButton(text=MENU_TAGS)]
     return ReplyKeyboardMarkup(keyboard=[row], resize_keyboard=True, is_persistent=True,
                                input_field_placeholder=t(DEFAULT_LANG, "input_placeholder"))
 
