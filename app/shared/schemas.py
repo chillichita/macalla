@@ -27,6 +27,16 @@ class LinkResult(BaseModel):
     requeued: bool
 
 
+class VideoMatch(BaseModel):
+    field: str
+    text: str | None = None
+
+
+class TagCount(BaseModel):
+    name: str
+    count: int
+
+
 class VideoOut(BaseModel):
     id: int
     url: str
@@ -44,11 +54,16 @@ class VideoOut(BaseModel):
     retry_count: int = 0
     notified_at: datetime | None = None
     created_at: datetime
+    # Set only in the answer to a search.
+    match: VideoMatch | None = None
 
 
 class VideoList(BaseModel):
     items: list[VideoOut]
     total: int
+    partial: bool = False
+    truncated: bool = False
+    tags: list[TagCount] = []
 
 
 class TagsPatch(BaseModel):

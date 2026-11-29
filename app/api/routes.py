@@ -2,7 +2,7 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import delete, exists, func, literal_column, or_, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,8 +14,9 @@ from app.api.deps import (
     rate_limited_user,
 )
 from app.api.errors import ApiError
+from app.api.search import has_tag, matched_tags, search, where_found
 from app.api.urls import validate_and_hash
-from app.db.models import SEARCH_EXPR, Tag, User, Video, VideoTag
+from app.db.models import Tag, User, Video, VideoTag
 from app.shared.jobs import enqueue_video
 from app.shared.schemas import (
     FINAL_STATUSES,
@@ -87,28 +88,6 @@ async def _owned(s: AsyncSession, user: User, video_id: int, lock: bool = False)
     return v
 
 
-def _contains(column, text: str):
-    esc = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return column.ilike(f"%{esc}%", escape="\\")
-
-
-def _has_tag(user: User, name_matches):
-    return exists().where(
-        VideoTag.video_id == Video.id, VideoTag.removed.is_(False), Tag.id == VideoTag.tag_id,
-        Tag.user_id == user.id, name_matches,
-    )
-
-
-def _search(user: User, q: str):
-    match = _contains(literal_column(SEARCH_EXPR), q)
-    name, needle = Tag.name, q
-    if q.startswith("#"):
-        # Cards show a tag as #two_words, so both sides are compared with "_" in place of spaces.
-        name, needle = func.replace(Tag.name, " ", "_"), q.lstrip("#").strip().replace(" ", "_")
-    # An empty needle would match every tag.
-    return or_(match, _has_tag(user, _contains(name, needle))) if needle else match
-
-
 @router.post("/api/links", response_model=LinkResult)
 async def create_link(
     body: LinkCreate,
@@ -147,6 +126,17 @@ async def create_link(
     return LinkResult(id=vid, status=status, url=url, duplicate=not created, requeued=requeued)
 
 
+async def _search_list(s: AsyncSession, user: User, q: str, where: list, limit: int, offset: int) -> VideoList:
+    found = await search(s, user, q, where, limit, offset)
+    items = await _outs(s, user, found.videos)
+    for video, out in zip(found.videos, items):
+        # The transcript is read to find the match, and a list does not send it.
+        out.transcript = None
+        out.match = where_found(video, out.ai_tags + out.user_tags, found.terms)
+    return VideoList(items=items, total=found.total, partial=found.partial, truncated=found.truncated,
+                     tags=await matched_tags(s, user, found.terms))
+
+
 @router.get("/api/videos", response_model=VideoList)
 async def list_videos(
     q: str | None = None,
@@ -166,14 +156,14 @@ async def list_videos(
     ):
         raise ApiError(422, "invalid_request")
     where = [Video.user_id == user.id]
-    if q:
-        where.append(_search(user, q))
     if status:
         where.append(Video.status == status)
     if unnotified:
         where += [Video.status.in_(FINAL_STATUSES), Video.notified_at.is_(None)]
     for name in normalize_tags(tag):
-        where.append(_has_tag(user, Tag.name == name))
+        where.append(has_tag(user, Tag.name == name))
+    if q:
+        return await _search_list(s, user, q, where, limit, offset)
     total = (await s.execute(select(func.count()).select_from(Video).where(*where))).scalar_one()
     videos = (await s.execute(
         select(Video).where(*where).order_by(Video.created_at.desc(), Video.id.desc()).limit(limit).offset(offset)

@@ -31,8 +31,8 @@ NAMING = {
 
 # Search queries must use this exact expression to hit ix_videos_search_trgm.
 SEARCH_EXPR = (
-    "(coalesce(title, '') || ' ' || coalesce(transcript, '') || ' ' || coalesce(ai_summary, '')"
-    " || ' ' || coalesce(user_note, ''))"
+    "(translate(coalesce(title, '') || ' ' || coalesce(author, '') || ' ' || coalesce(transcript, '') || ' '"
+    " || coalesce(ai_summary, '') || ' ' || coalesce(user_note, ''), 'ёЁ’ʼ', 'еЕ'''''))"
 )
 
 TS = dict(type_=DateTime(timezone=True), server_default=func.now())
