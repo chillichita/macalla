@@ -27,7 +27,7 @@ from unit.test_bot_ux_b_base import (
 )
 
 EMPTY_ARCHIVE = "Пока пусто. Сначала пришлите ссылку на TikTok."
-NOTHING_FOUND = "Ничего не найдено. Попробуйте другое слово."
+NOTHING_FOUND = "Ничего не найдено. Попробуйте другое слово или пришлите ссылку."
 NO_ERRORS = "Ошибок нет"
 RETRY_HINT = "Откройте видео. Кнопка «Повторить» есть там, где повтор возможен."
 
@@ -141,7 +141,7 @@ def test_paging_an_older_errors_list_stays_in_errors_after_the_archive_was_opene
     assert lines(w.chat.msgs[old.id].text)[0] == "Ошибки: 12" and w.rows(old.id)[0] == ERRORS
 
 
-@pytest.mark.parametrize("name,args,expected", [("archive", None, EMPTY_ARCHIVE), ("search", "нет такого", NOTHING_FOUND)])
+@pytest.mark.parametrize("name,args,expected", [("archive", None, EMPTY_ARCHIVE), ("search", "нет такого", EMPTY_ARCHIVE)])
 def test_empty_archive_and_empty_search_have_no_buttons(name, args, expected):
     w = B()
 
@@ -310,7 +310,11 @@ def test_messages_use_only_the_allowed_emoji():
     # Arrows, technical signs, geometric shapes, dingbats and the emoji planes; box blocks are not emoji.
     ranges = ((0x2190, 0x21FF), (0x2300, 0x23FF), (0x25A0, 0x27BF), (0x2B00, 0x2BFF), (0x1F000, 0x1FAFF))
 
-    found = {c for v in all_texts().values() for c in v if any(a <= ord(c) <= b for a, b in ranges)}
+    # The greeting and thanks replies are the only places for their own emoji.
+    two = ("\U0001F44B Привет! Пришлите ссылку на TikTok или слово для поиска",
+           "\U0001F60A Всегда пожалуйста! Присылайте ещё ссылки")
+
+    found = {c for v in all_texts().values() if v not in two for c in v if any(a <= ord(c) <= b for a, b in ranges)}
 
     # The arrow between two quoted menu items is punctuation, not an emoji.
     assert found <= allowed | {"→"}, found - allowed

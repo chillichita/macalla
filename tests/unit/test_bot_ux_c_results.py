@@ -17,7 +17,7 @@ from unit.test_bot_ux_b_base import (
 )
 
 OPEN = "Открыть видео #45"
-NOTHING_FOUND = "Ничего не найдено. Попробуйте другое слово."
+NOTHING_FOUND = "Ничего не найдено. Попробуйте другое слово или пришлите ссылку."
 WAYS = ["command", "mode"]
 
 
@@ -270,7 +270,7 @@ def test_number_search_without_any_match_says_nothing_found(way, query):
 
 @pytest.mark.parametrize("way", WAYS)
 def test_number_search_treats_another_users_video_as_missing(way):
-    w = B(target(title="Чужое видео"))
+    w = B(target(title="Чужое видео"), video(5, title="Суп"))
     w.api.owner[45] = OTHER
 
     m = search(w, way, "45")[-1]

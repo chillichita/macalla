@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from aiogram.methods import EditMessageReplyMarkup, EditMessageText, SendMessage
+from aiogram.methods import EditMessageText, SendMessage
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -16,11 +16,8 @@ from bot_support import ALLOWED, api_error, make_video
 from unit.test_bot_ux_a_base import (
     CARD,
     OTHER,
-    TT,
-    VID,
     Msg,
     lines,
-    link,
     patch_settings,
     run,
     video,
@@ -45,11 +42,12 @@ HELP = "\n".join([
     "",
     "Без номера /note, /tag и /delete открывают архив для выбора видео, а /retry открывает список ошибок.",
     "Чтобы сохранить видео, команда не нужна: просто пришлите ссылку.",
+    "Чтобы найти видео, тоже: напишите слово или несколько слов.",
 ])
 FIND = "\n".join([
     "<b>Найти</b>",
     "Что ищем? Напишите слово.",
-    "<i>Ищу по названию, резюме, тексту видео, тегам и заметкам</i>",
+    "<i>Ищу по названию, автору, резюме, тексту видео, тегам и заметкам</i>",
 ])
 CANCELLED = "Поиск отменён"
 NOTE_CANCELLED = "Заметка не сохранена: отменено."
@@ -57,10 +55,7 @@ NOTE_CANCELLED = "Заметка не сохранена: отменено."
 
 @pytest.fixture(autouse=True)
 def _settings(monkeypatch):
-    from app.config import settings
-
     patch_settings(monkeypatch)
-    monkeypatch.setattr(settings, "bot_search_timeout", 60)
 
 
 def start_text(count_line: str) -> str:
@@ -76,6 +71,7 @@ def start_text(count_line: str) -> str:
         "Кнопки под полем ввода:",
         "«Архив» (/archive) — все ваши видео",
         "«Найти» (/search) — поиск по слову",
+        "Можно и без кнопки: просто напишите слово.",
         "",
         "/errors — что не обработалось",
         "/help — все команды",
@@ -149,18 +145,6 @@ def test_help_sends_the_exact_command_list_with_the_bottom_keyboard():
     assert_bottom_keyboard(m.markup)
 
 
-@pytest.mark.parametrize("text", ["привет", "спасибо", "архив", "найти", "Архив рецептов", "Найти борщ"])
-def test_text_without_a_link_gets_the_command_list_with_the_bottom_keyboard(text):
-    w = B(video())
-
-    new = w.say(text)
-
-    (m,) = new
-    assert m.sent == HELP
-    assert_bottom_keyboard(m.markup)
-    assert w.api.calls == []
-
-
 def dispatcher():
     dp, bot, api, calls = setup()
     api.list_videos = AsyncMock(return_value={"items": [make_video(4, title="Борщ", retry_count=0)], "total": 1})
@@ -179,11 +163,6 @@ def edits(calls) -> list:
 
 def inline(markup) -> list[list[str]]:
     return [[b.text for b in row] for row in markup.inline_keyboard] if markup else []
-
-
-def message_id_of(calls, method) -> int:
-    # The fake session numbers a sent message by its position among the calls.
-    return 500 + calls.index(method) + 1
 
 
 @pytest.mark.parametrize("text,command", [("Архив", False), ("/archive", True)])
@@ -216,19 +195,7 @@ def test_errors_command_during_input_cancels_it():
     feed(dp, bot, button("m:nt:4:0"), msg("/errors", mid=3, command=True), msg("уже не ввод", mid=4))
 
     assert any(c.text == NOTE_CANCELLED for c in edits(calls))
-    assert api.patch_note.await_count == 0 and api.list_videos.await_count == 1
-
-
-def test_find_button_opens_the_find_screen_with_a_cancel_button():
-    dp, bot, api, calls = dispatcher()
-
-    feed(dp, bot, msg("Найти"))
-
-    (screen,) = sent(calls)
-    assert screen.text == FIND
-    assert inline(screen.reply_markup) == [["Отмена"]]
-    assert screen.reply_markup.inline_keyboard[0][0].callback_data == "m:cx:0:2"
-    assert api.search.await_count == 0
+    assert api.patch_note.await_count == 0 and api.search.await_count == 1
 
 
 def test_word_after_the_find_button_is_searched():
@@ -276,18 +243,6 @@ def test_text_similar_to_a_bottom_button_is_saved_as_a_note(text):
     assert api.list_videos.await_count == 0
 
 
-def test_archive_button_in_search_mode_is_not_a_query_and_removes_the_cancel_button():
-    dp, bot, api, calls = dispatcher()
-
-    feed(dp, bot, msg("Найти", mid=1), msg("Архив", mid=2))
-
-    screen = message_id_of(calls, sent(calls)[0])
-    assert api.search.await_count == 0 and api.list_videos.await_count == 1
-    removed = [c for c in calls if isinstance(c, (EditMessageText, EditMessageReplyMarkup)) and c.message_id == screen]
-    assert removed and not removed[-1].reply_markup
-    assert all(c.text == FIND for c in removed if isinstance(c, EditMessageText))
-
-
 def test_find_button_in_search_mode_is_not_a_query():
     dp, bot, api, calls = dispatcher()
 
@@ -307,26 +262,8 @@ def test_search_command_without_a_word_shows_the_exact_find_screen():
     w, screen = find_screen()
 
     assert screen.sent == FIND
-    assert w.rows(screen.id) == [["Отмена"]]
-    assert w.mode()["kind"] == "search" and w.api.calls == []
-
-
-def test_find_cancel_button_says_cancelled_and_removes_the_buttons():
-    w, screen = find_screen()
-
-    w.tap(screen.id, "Отмена")
-
-    assert w.chat.msgs[screen.id].text == CANCELLED and w.rows(screen.id) == []
-    assert w.mode() is None
-
-
-def test_text_after_find_cancel_is_not_searched():
-    w, screen = find_screen()
-    w.tap(screen.id, "Отмена")
-
-    w.say("борщ")
-
-    assert w.api.searched == []
+    assert_bottom_keyboard(screen.markup)
+    assert w.mode() is None and w.api.calls == []
 
 
 def test_find_cancel_without_a_search_mode_gives_the_same_text():
@@ -335,72 +272,6 @@ def test_find_cancel_without_a_search_mode_gives_the_same_text():
     w.press("cx", v=0, i=2)
 
     assert w.text() == CANCELLED and w.rows() == []
-
-
-def test_find_cancel_after_the_deadline_gives_the_same_text():
-    w, screen = find_screen()
-    w.set_deadline(0)
-
-    w.tap(screen.id, "Отмена")
-
-    assert w.chat.msgs[screen.id].text == CANCELLED and w.rows(screen.id) == []
-
-
-def test_find_timeout_removes_the_button_and_keeps_the_text(monkeypatch):
-    from app.config import settings
-
-    monkeypatch.setattr(settings, "bot_search_timeout", 0)
-    w = B()
-
-    async def go():
-        (screen,) = await w.acommand("search")
-        await asyncio.sleep(0.05)
-        return screen
-
-    screen = run(go())
-
-    assert w.chat.msgs[screen.id].text == FIND and w.rows(screen.id) == []
-    assert w.mode() is None
-
-
-def test_sent_query_removes_the_button_and_keeps_the_find_text():
-    w, screen = find_screen()
-
-    w.say("борщ")
-
-    assert w.chat.msgs[screen.id].text == FIND and w.rows(screen.id) == []
-    assert w.api.searched == [(ALLOWED, "борщ", 0)]
-
-
-def test_link_in_search_mode_removes_the_button_and_is_taken_as_a_video():
-    w, screen = find_screen()
-    w.api.links = [link(9)]
-
-    w.say(TT + "abc")
-
-    assert w.chat.msgs[screen.id].text == FIND and w.rows(screen.id) == []
-    assert w.api.searched == [] and len(w.api.names("post_link")) == 1
-
-
-@pytest.mark.parametrize(
-    "name,args",
-    [("archive", None), ("errors", None), ("search", "борщ"), ("tag", "4"), ("delete", "4")],
-)
-def test_command_in_search_mode_removes_the_button_and_keeps_the_find_text(name, args):
-    w, screen = find_screen()
-
-    w.command(name, args)
-
-    assert w.chat.msgs[screen.id].text == FIND and w.rows(screen.id) == []
-
-
-@pytest.mark.parametrize("code", ["op", "tg", "dl"])
-def test_another_button_in_search_mode_removes_the_button_and_keeps_the_find_text(code):
-    w, screen = find_screen()
-
-    w.press(code, v=VID)
-
-    assert w.chat.msgs[screen.id].text == FIND and w.rows(screen.id) == []
 
 
 @pytest.mark.parametrize("code", ["fd", "hp", "hm"])

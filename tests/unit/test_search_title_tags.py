@@ -174,7 +174,7 @@ def test_messages_batch_photo_has_the_agreed_text_with_count():
 def test_messages_find_meta_names_the_title():
     from app.bot.messages import t
 
-    expected = "<i>Ищу по названию, резюме, тексту видео, тегам и заметкам</i>"
+    expected = "<i>Ищу по названию, автору, резюме, тексту видео, тегам и заметкам</i>"
     assert t("ru", "find_meta") == expected
 
 

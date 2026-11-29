@@ -183,8 +183,7 @@ def test_another_button_cancels_the_current_input(code, vid):
     w.press(code, v=vid)
 
     assert w.text(prompt.id) == CANCELLED["note"]
-    mode = w.mode()
-    assert mode is None or mode["kind"] == "search"
+    assert w.mode() is None
 
 
 def test_text_after_another_button_is_not_saved_as_a_note():
@@ -482,14 +481,3 @@ def test_append_that_fits_exactly_is_saved():
     w.say("b" * 9)
 
     assert w.api.videos[VID]["user_note"] == "a" * 3990 + "\n" + "b" * 9
-
-
-def test_search_failure_from_the_find_mode_sends_a_separate_error_message():
-    w = World(video())
-    w.command("search")
-    w.api.errors["search"] = api_error("api_unavailable", 0)
-
-    new = w.say("борщ")
-
-    assert "❗ Сервис временно недоступен. Повторите через пару минут." in [plain(m.sent) for m in new]
-    assert any(plain(m.sent).startswith("⏳ Ищу…") for m in new)

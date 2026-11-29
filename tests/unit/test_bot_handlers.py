@@ -276,7 +276,7 @@ def test_on_text_link_results_give_distinct_texts():
     assert texts["error"] not in (texts["new"], texts["done"], texts["requeued"])
 
 
-@pytest.mark.parametrize("text", ["привет, без ссылок", "/start", "/help", "/x"])
+@pytest.mark.parametrize("text", ["/start", "/help", "/x"])
 def test_on_text_without_links_or_unknown_command_gives_one_hint_and_no_api(text):
     msg, api = make_message(text), make_api()
 

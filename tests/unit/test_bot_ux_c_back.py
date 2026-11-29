@@ -357,17 +357,6 @@ def test_to_video_press_keeps_the_input_open(kind):
     assert len(w.api.names(METHOD[kind])) == 1
 
 
-def test_to_video_press_keeps_the_search_waiting_for_a_word():
-    w = note_message(video())
-    (find,) = w.command("search")
-
-    w.tap(CARD, to_video())
-
-    assert w.mode()["kind"] == "search" and w.rows(find.id) == [["Отмена"]]
-    w.say("борщ")
-    assert w.api.searched == [(ALLOWED, "борщ", 0)]
-
-
 @pytest.mark.parametrize("foreign", [False, True], ids=["deleted", "other_user"])
 def test_to_video_press_for_a_missing_video_gives_only_a_toast(foreign):
     w = note_message(*([video(title="Чужое видео")] if foreign else []))

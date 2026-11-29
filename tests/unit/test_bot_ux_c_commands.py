@@ -47,15 +47,13 @@ HELP = "\n".join([
     "",
     "Без номера /note, /tag и /delete открывают архив для выбора видео, а /retry открывает список ошибок.",
     "Чтобы сохранить видео, команда не нужна: просто пришлите ссылку.",
+    "Чтобы найти видео, тоже: напишите слово или несколько слов.",
 ])
 
 
 @pytest.fixture(autouse=True)
 def _settings(monkeypatch):
-    from app.config import settings
-
     patch_settings(monkeypatch)
-    monkeypatch.setattr(settings, "bot_search_timeout", 60)
 
 
 def test_set_menu_registers_all_commands_in_order():
@@ -90,15 +88,6 @@ def test_unknown_command_is_refused_with_the_bottom_keyboard(text):
     assert m.sent == UNKNOWN
     assert_bottom_keyboard(m.markup)
     assert w.api.calls == []
-
-
-@pytest.mark.parametrize("text", ["что такое /foo", "борщ 1/2"])
-def test_text_with_a_slash_inside_still_gets_the_help(text):
-    w = B()
-
-    (m,) = w.say(text)
-
-    assert m.sent == HELP
 
 
 def test_unknown_command_with_a_tiktok_link_takes_the_link():
@@ -160,13 +149,4 @@ def test_unknown_command_during_input_cancels_it(opener, cancelled, write, comma
 
     assert any(c.text == cancelled for c in edits(calls))
     assert getattr(api, write).await_count == 0
-    assert UNKNOWN in [m.text for m in sent(calls)]
-
-
-def test_unknown_command_in_search_mode_ends_the_search():
-    dp, bot, api, calls = dispatcher()
-
-    feed(dp, bot, msg("Найти", mid=1), msg("/foo", mid=2, command=True), msg("борщ", mid=3))
-
-    assert api.search.await_count == 0
     assert UNKNOWN in [m.text for m in sent(calls)]

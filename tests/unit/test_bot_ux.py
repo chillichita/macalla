@@ -389,22 +389,6 @@ def test_command_in_a_mode_cancels_it_and_passes_the_command_on():
     assert bot.edits[-1]["text"] == "Тег не добавлен: отменено." and run(state.get_state()) is None
 
 
-def test_search_mode_timeout_clears_silently(monkeypatch):
-    from app.bot import modes
-    from app.config import settings
-
-    monkeypatch.setattr(settings, "bot_search_timeout", 0)
-    bot, state = Bot(), fsm()
-
-    async def go():
-        await modes.start_mode(bot, state, "search", 0, CHAT, 77)
-        await asyncio.sleep(0.05)
-
-    run(go())
-
-    assert bot.edits == [] and run(state.get_state()) is None
-
-
 def test_cancel_button_edits_the_prompt_and_ends_the_mode():
     api, bot, state = Api(video()), Bot(), fsm()
     enter(api, bot, state)
@@ -466,38 +450,6 @@ def test_search_with_query_header_and_empty_results():
     api.videos.clear()
     run(go(None))
     assert bot.edits[-1]["text"].startswith("Пока пусто")
-
-
-def open_find(bot, state):
-    from app.bot import modes
-
-    async def go():
-        await modes.open_find(m, state, bot)
-        for task in list(modes._tasks):
-            task.cancel()
-
-    m = message("")
-    run(go())
-    return m
-
-
-def test_find_screen_waits_for_a_word_and_the_word_opens_results():
-    api, bot, state = archive(3), Bot(), fsm()
-    screen = open_find(bot, state)
-    assert "Найти" in screen.answer.await_args.args[0] and run(state.get_data())["mode"]["kind"] == "search"
-
-    send_text(api, bot, state, "видео 3")
-
-    assert "По запросу «видео 3»: 1" in bot.edits[-1]["text"] and run(state.get_state()) is None
-
-
-def test_search_mode_link_only_message_is_a_new_video_not_a_query():
-    api, bot, state = archive(3), Bot(), fsm()
-    open_find(bot, state)
-
-    m, skipped = send_text(api, bot, state, "https://vm.tiktok.com/abc/")
-
-    assert skipped and run(state.get_state()) is None
 
 
 def test_home_shows_the_video_count_or_empty_text():

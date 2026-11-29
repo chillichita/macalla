@@ -1,4 +1,4 @@
-"""Concurrent opening of the Find screen, the back row after a retry, and a failed answer during link intake."""
+"""Opening the Find screen during a note prompt, the back row after a retry, and a failed answer during link intake."""
 
 import asyncio
 
@@ -6,10 +6,9 @@ import pytest
 from aiogram.exceptions import TelegramNetworkError
 from bot_support import ALLOWED
 
-from unit.test_bot_ux_a_base import VID, link, patch_settings, real_store, rows, run
+from unit.test_bot_ux_a_base import VID, link, patch_settings, real_store, run
 from unit.test_bot_ux_b_base import BACK, B, failed
 
-CANCEL = [["Отмена"]]
 ITEM = "#4"
 
 
@@ -31,20 +30,6 @@ def slow(w: B, text: str):
     return message
 
 
-def test_find_pressed_twice_at_once_leaves_one_screen_with_cancel():
-    from app.bot import commands
-
-    w = B()
-
-    async def go():
-        await asyncio.gather(*[commands.on_find(w.message("Найти"), w.bot, w.state) for _ in range(2)])
-
-    run(go())
-
-    open_screens = [m.id for m in w.chat.new if rows(m.markup) == CANCEL]
-    assert len(w.chat.new) == 2 and open_screens == [w.mode()["msg"]]
-
-
 def test_note_pressed_while_find_is_opening_waits_for_the_note():
     from app.bot import commands
 
@@ -56,7 +41,6 @@ def test_note_pressed_while_find_is_opening_waits_for_the_note():
     run(go())
 
     assert w.mode()["kind"] == "note"
-    assert all(rows(m.markup) != CANCEL or m.id == w.mode()["msg"] for m in w.chat.new)
 
 
 def retried_and_delivered(w: B, on: int):

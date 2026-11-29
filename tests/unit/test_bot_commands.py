@@ -155,7 +155,7 @@ def test_search_empty_argument_opens_find_screen_without_api_call(args):
 
 
 def test_search_no_results_says_nothing_found():
-    msg, api = make_message(), make_api()
+    msg, api = make_message(), make_api(list_videos=AsyncMock(return_value=listing(1)))
 
     run("search", msg, api, "zzz")
 
