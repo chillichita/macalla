@@ -1,4 +1,7 @@
+import asyncio
 import logging
+import re
+import time
 
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -8,12 +11,17 @@ from aiogram.types import Message
 from app.bot import batch, modes, ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import MAX_LINKS, extract_links, is_unsupported
-from app.bot.messages import DEFAULT_LANG, card_text, t
+from app.bot.messages import DEFAULT_LANG, GREETINGS, THANKS, card_text, t
 from app.config import settings
 from app.shared.schemas import FINAL_STATUSES
 
 log = logging.getLogger("macalla.bot")
 router = Router()
+# Everything a user can send without text; service messages are not in the list and get no answer.
+MEDIA = {"voice", "video", "document", "sticker", "photo", "live_photo", "paid_media", "animation", "video_note",
+         "audio", "location", "venue", "contact", "poll", "dice"}
+# Media group id -> whether any part has a link, kept while the answer to the album is pending.
+_albums: dict[str, bool] = {}
 
 
 def is_allowed(message: Message) -> bool:
@@ -99,7 +107,22 @@ async def _one_link(message: Message, api: ApiClient, bot, store, url: str, left
     return go_on
 
 
-@router.message(F.text | F.caption)
+async def _answer_text(message: Message, api: ApiClient, bot, state: FSMContext, text: str) -> None:
+    """Answer a text without links: an unknown command, thanks, a greeting, or else a search."""
+    if text.startswith("/"):
+        await message.answer(t(DEFAULT_LANG, "unknown_command"), reply_markup=ui.reply_kb())
+        return
+    words = re.findall(r"\w+", text.lower())
+    small_talk = THANKS + GREETINGS
+    if len(words) == 1 and words[0] in small_talk:
+        key = "thanks_reply" if words[0] in THANKS else "greeting_reply"
+        markup = ui.search_word_kb(small_talk.index(words[0]), words[0])
+        await message.answer(t(DEFAULT_LANG, key), reply_markup=markup)
+    elif q := text.strip()[:200]:
+        await ui.guard(message, modes.open_results(message, api, state, bot, q))
+
+
+@router.message(F.text)
 async def on_text(message: Message, api: ApiClient, bot, store, state: FSMContext | None = None) -> None:
     text = message.text or getattr(message, "caption", None)
     if not text or not is_allowed(message):
@@ -108,10 +131,7 @@ async def on_text(message: Message, api: ApiClient, bot, store, state: FSMContex
     if not links:
         if state and await modes.skipping(message, state):
             return
-        if text.startswith("/"):
-            await message.answer(t(DEFAULT_LANG, "unknown_command"), reply_markup=ui.reply_kb())
-        else:
-            await ui.send_help(message)
+        await _answer_text(message, api, bot, state, text)
         return
     todo, dropped = links[:MAX_LINKS], len(links) - MAX_LINKS
     if len(todo) >= settings.bot_batch_threshold:
@@ -122,3 +142,43 @@ async def on_text(message: Message, api: ApiClient, bot, store, state: FSMContex
                 break
     if dropped > 0:
         await message.answer(t(DEFAULT_LANG, "dropped", max=MAX_LINKS, dropped=dropped))
+
+
+async def _media_hint(message: Message, bot, state: FSMContext) -> None:
+    m = await modes.get_mode(state)
+    if not m or m["kind"] not in modes.TIMEOUT:
+        await ui.try_answer(message, t(DEFAULT_LANG, "media_hint"), ui.reply_kb())
+    elif time.time() > m["deadline"]:
+        await modes.expire_input(message, bot, state, m)
+    else:
+        await ui.try_answer(message, t(DEFAULT_LANG, f"{m['kind']}_media", id=m["vid"]), ui.video_kb(m["vid"]))
+
+
+@router.message(F.content_type.in_(MEDIA))
+async def on_media(message: Message, api: ApiClient, bot, store, state: FSMContext) -> None:
+    """Take the links of a caption; without any, say what the bot understands, once for a whole album."""
+    if not is_allowed(message):
+        return
+    links = extract_links(message.caption or "", message.caption_entities)
+    group = message.media_group_id
+    if group is None:
+        if links:
+            await on_text(message, api, bot, store, state)
+        else:
+            await _media_hint(message, bot, state)
+        return
+    # The parts of an album arrive together, and only the first one to get here answers for all of them.
+    first = group not in _albums
+    _albums[group] = _albums.get(group, False) or bool(links)
+    if not first:
+        if links:
+            await on_text(message, api, bot, store, state)
+        return
+    try:
+        if links:
+            await on_text(message, api, bot, store, state)
+        await asyncio.sleep(settings.bot_album_wait)
+    finally:
+        linked = _albums.pop(group)
+    if not linked:
+        await _media_hint(message, bot, state)

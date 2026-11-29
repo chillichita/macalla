@@ -30,7 +30,7 @@ async def on_search(message: Message, command: CommandObject, api: ApiClient, bo
         return
     q = (command.args or "").strip()
     if not q:
-        await modes.open_find(message, state, bot)
+        await ui.guard(message, actions.open_find(message, state, bot))
         return
     await ui.guard(message, modes.open_results(message, api, state, bot, q[:200]))
 
@@ -38,7 +38,7 @@ async def on_search(message: Message, command: CommandObject, api: ApiClient, bo
 @router.message(F.text == ui.MENU_FIND)
 async def on_find(message: Message, bot, state: FSMContext) -> None:
     if is_allowed(message):
-        await ui.guard(message, modes.open_find(message, state, bot))
+        await ui.guard(message, actions.open_find(message, state, bot))
 
 
 @router.message(Command("archive"))

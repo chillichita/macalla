@@ -4,6 +4,10 @@ from app.shared.schemas import MAX_RETRIES
 
 DEFAULT_LANG = "ru"
 
+# A message made of one of these words is answered instead of searched; a button sends the position in both tuples.
+THANKS = ("спасибо", "спс", "дякую", "thanks")
+GREETINGS = ("привет", "здравствуйте", "привіт", "hello", "hi")
+
 # parse_mode is HTML: templates are trusted, and t() escapes every str value that is not Raw.
 MESSAGES: dict[str, dict[str, str]] = {
     "ru": {
@@ -21,7 +25,8 @@ MESSAGES: dict[str, dict[str, str]] = {
             "/delete 30 — удалить, сначала спрошу подтверждение\n"
             "/retry 30 — обработать ещё раз после ошибки\n\n"
             "Без номера /note, /tag и /delete открывают архив для выбора видео, а /retry открывает список ошибок.\n"
-            "Чтобы сохранить видео, команда не нужна: просто пришлите ссылку."
+            "Чтобы сохранить видео, команда не нужна: просто пришлите ссылку.\n"
+            "Чтобы найти видео, тоже: напишите слово или несколько слов."
         ),
         "start": (
             "<b>Macalla</b>\n"
@@ -30,7 +35,8 @@ MESSAGES: dict[str, dict[str, str]] = {
             "Пришлите ссылку, можно до {max} в одном сообщении.\n\n"
             "Кнопки под полем ввода:\n"
             "«Архив» (/archive) — все ваши видео\n"
-            "«Найти» (/search) — поиск по слову\n\n"
+            "«Найти» (/search) — поиск по слову\n"
+            "Можно и без кнопки: просто напишите слово.\n\n"
             "/errors — что не обработалось\n"
             "/help — все команды\n\n"
             "{meta}"
@@ -38,7 +44,27 @@ MESSAGES: dict[str, dict[str, str]] = {
         "home_meta": "<i>В архиве {n} видео</i>",
         "home_meta_empty": "<i>Архив пока пуст</i>",
         "find_prompt": "<b>Найти</b>\nЧто ищем? Напишите слово.",
-        "find_meta": "<i>Ищу по названию, резюме, тексту видео, тегам и заметкам</i>",
+        "find_meta": "<i>Ищу по названию, автору, резюме, тексту видео, тегам и заметкам</i>",
+        "input_placeholder": "Ссылка TikTok или слово для поиска",
+        "thanks_reply": "😊 Всегда пожалуйста! Присылайте ещё ссылки",
+        "greeting_reply": "👋 Привет! Пришлите ссылку на TikTok или слово для поиска",
+        # These labels may be wider than the "btn_" ones, one to a row.
+        "label_search_word": "Искать «{word}»",
+        "label_only_tag": "Только с тегом «{tag}» ({n})",
+        "media_hint": "Я понимаю ссылки TikTok и слова для поиска. Пришлите ссылку или напишите слово.",
+        "note_media": "Жду текст заметки для #{id}. Напишите его сообщением или нажмите «Отмена» выше.",
+        "tag_media": "Жду тег для #{id}. Напишите его сообщением или нажмите «Отмена» выше.",
+        "search_truncated": "Ищу по первым 10 словам запроса.",
+        "search_partial": "Все слова вместе не нашлись. Показываю видео, где есть часть из них.",
+        "found_title": "Найдено в названии",
+        "found_author": "Автор: {text}",
+        "found_tag": "Тег: {text}",
+        "found_summary": "В резюме: {text}",
+        "found_note": "В заметке: {text}",
+        "found_transcript": "В тексте видео: {text}",
+        "results_head_tag": "По тегу {tag}: {total}",
+        "results_tag_empty": "По тегу {tag} видео нет.",
+        "toast_stale_search": "❗ Эти кнопки устарели. Напишите слово ещё раз.",
         "plural_link": "ссылка|ссылки|ссылок",
         "plural_minute": "минуту|минуты|минут",
         "plural_char": "символ|символа|символов",
@@ -48,7 +74,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "results_no_errors": "Ошибок нет",
         "search_cancel": "Поиск отменён",
         "results_shown": "Показано {a}–{b} из {total}",
-        "results_none": "Ничего не найдено. Попробуйте другое слово.",
+        "results_none": "Ничего не найдено. Попробуйте другое слово или пришлите ссылку.",
         "results_empty_archive": "Пока пусто. Сначала пришлите ссылку на TikTok.",
         "hint_note": "Откройте видео и нажмите «Заметка».",
         "hint_tag": "Откройте видео и нажмите «Теги».",
@@ -153,6 +179,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "btn_prev": "◀ Раньше",
         "btn_next": "Ещё ▶",
         "btn_to_results": "◀ К результатам",
+        "btn_to_search": "◀ К поиску",
         "btn_to_video": "◀ К видео #{id}",
         "btn_open_video": "Открыть видео #{id}",
         "btn_write_again": "Написать заново",

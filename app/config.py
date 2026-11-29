@@ -42,8 +42,8 @@ class Settings(BaseSettings):
 
     bot_note_timeout: int = 300  # Wait for note text, in seconds.
     bot_tag_timeout: int = 300
-    bot_search_timeout: int = 60
     bot_batch_threshold: int = 4  # This many links make a batch.
+    bot_album_wait: float = 1.0  # Wait for the other parts of an album, in seconds.
     bot_edit_interval: float = 2.0  # Telegram limits message edits.
     bot_msg_ttl: int = 86400  # This TTL is in seconds.
 

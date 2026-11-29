@@ -6,12 +6,14 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, CallbackQuery
 
-from app.bot import actions, modes, ui
+from app.bot import actions, modes, results, ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.messages import (
     CARD_MAX,
     DEFAULT_LANG,
+    GREETINGS,
     NO_RETRY,
+    THANKS,
     Raw,
     can_retry,
     card_text,
@@ -316,18 +318,65 @@ async def a_retry(c: Ctx) -> None:
         await c.store.set_msg(c.cb.v, c.chat, c.msg, back=await c.back())
 
 
+async def _results(c: Ctx, q: str | None, offset: int = 0, errors: bool = False) -> None:
+    await results.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, q, offset, errors=errors)
+
+
+async def _tag_list(c: Ctx, view: dict, tag: str, offset: int = 0) -> None:
+    await results.show_tag(c.bot, c.api, c.state, c.tg, c.chat, c.msg, view, tag, offset)
+
+
+async def _list_view(c: Ctx) -> dict:
+    """Return the list this message shows, or for a message too old to be remembered the last list opened."""
+    view = await results.list_view(c.state, c.chat, c.msg)
+    return view or (await c.state.get_data()).get("search") or {}
+
+
+async def _tag_view(c: Ctx) -> dict | None:
+    """Return what the tag buttons of this message refer to, or None after saying that they are out of date."""
+    view = await results.list_view(c.state, c.chat, c.msg)
+    if not view:
+        await c.ack(t(DEFAULT_LANG, "toast_stale_search"))
+    return view
+
+
 async def a_page(c: Ctx) -> None:
+    if c.cb.v == 2:
+        view = await _tag_view(c)
+        if view and view.get("tag"):
+            await _tag_list(c, view, view["tag"], c.cb.i)
+        return
     errors = c.cb.v == 1
-    q = None if errors else ((await c.state.get_data()).get("search") or {}).get("q")
-    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, q, c.cb.i, errors=errors)
+    q = None if errors else (await _list_view(c)).get("q")
+    await _results(c, q, c.cb.i, errors)
+
+
+async def a_tag_results(c: Ctx) -> None:
+    view = await _tag_view(c)
+    if not view:
+        return
+    if c.cb.i >= len(view.get("names") or []):
+        await c.ack(t(DEFAULT_LANG, "toast_stale_search"))
+        return
+    await _tag_list(c, view, view["names"][c.cb.i])
+
+
+async def a_to_search(c: Ctx) -> None:
+    view = await _tag_view(c)
+    if view:
+        await _results(c, view["q"], view["offset"])
+
+
+async def a_search_word(c: Ctx) -> None:
+    await _results(c, (THANKS + GREETINGS)[c.cb.i])
 
 
 async def a_filter(c: Ctx) -> None:
-    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, None, errors=c.cb.i == 1)
+    await _results(c, None, errors=c.cb.i == 1)
 
 
 async def a_archive(c: Ctx) -> None:
-    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, None)
+    await _results(c, None)
 
 
 async def a_open(c: Ctx) -> None:
@@ -350,9 +399,11 @@ async def a_send_card(c: Ctx) -> None:
 
 
 async def a_back(c: Ctx) -> None:
-    s = (await c.state.get_data()).get("search") or {}
-    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, s.get("q"), s.get("offset", 0),
-                          errors=s.get("errors", False))
+    view = await _list_view(c)
+    if view.get("tag"):
+        await _tag_list(c, view, view["tag"], view["tag_offset"])
+        return
+    await _results(c, view.get("q"), view.get("offset", 0), view.get("errors", False))
 
 
 # "mo", "ls" and "tt" come from keyboards that are no longer sent; they redraw the current screen.
@@ -364,6 +415,7 @@ _ACTIONS = {
     "ne": a_erase, "nd": a_note_done, "nu": a_restore, "cx": a_cancel,
     "dl": a_delete_preview, "dn": a_delete_cancel, "dy": a_delete, "rt": a_retry,
     "pg": a_page, "fl": a_filter, "ar": a_archive, "op": a_open, "bo": a_send_card, "kv": a_send_card, "ag": a_write_again, "bk": a_back,
+    "sw": a_search_word, "st": a_tag_results, "sb": a_to_search,
 }
 
 

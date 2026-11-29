@@ -12,7 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message
 
-from app.bot import ui
+from app.bot import results, ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import extract_links
 from app.bot.messages import DEFAULT_LANG, Raw, esc, plural, t
@@ -29,16 +29,16 @@ _locks: "weakref.WeakValueDictionary" = weakref.WeakValueDictionary()
 SKIP_SECONDS = 5
 
 
-# FSM data keys: "mode" is the active wait, "tags" the names fixed when a tag screen opened, "search" the last query,
-# "views" the messages showing a note screen or card, "skip_until" the end of the window for the parts of a long text.
+# FSM data keys: "mode" is the active wait, "tags" the names fixed when a tag screen opened, "search" the last result
+# list, "lists" the list each result message shows, "views" the messages showing a note screen or card,
+# "skip_until" the end of the window for the parts of a long text.
 class Mode(StatesGroup):
     note = State()
     tag = State()
-    search = State()
 
 
-_KIND_STATE = {"note": Mode.note, "tag": Mode.tag, "search": Mode.search}
-TIMEOUT = {"note": "bot_note_timeout", "tag": "bot_tag_timeout", "search": "bot_search_timeout"}
+_KIND_STATE = {"note": Mode.note, "tag": Mode.tag}
+TIMEOUT = {"note": "bot_note_timeout", "tag": "bot_tag_timeout"}
 
 
 def user_lock(state: FSMContext, name: str) -> asyncio.Lock:
@@ -92,7 +92,7 @@ async def start_input(message: Message, bot, state: FSMContext, kind: str, vid: 
 
 async def close_prompt(bot, m: dict, key: str | None = None) -> None:
     """Replace the prompt with the outcome, or without a key leave just its question and no buttons."""
-    # The search prompt is the Find screen itself, so only its Cancel button goes.
+    # A search wait saved by an earlier version: its prompt was the Find screen, so only the Cancel button goes.
     if m["kind"] == "search":
         await ui.edit_markup(bot, m["chat"], m["msg"], None)
         return
@@ -135,15 +135,19 @@ async def open_results(message: Message, api: ApiClient, state: FSMContext, bot,
     """End any wait mode, send a new message and turn it into the result list."""
     await end_mode(state)
     sent = await message.answer(t(DEFAULT_LANG, "searching"))
-    await ui.show_results(bot, api, state, message.from_user.id, sent.chat.id, sent.message_id, q, hint=hint, errors=errors)
+    await results.show_results(bot, api, state, message.from_user.id, sent.chat.id, sent.message_id, q, hint=hint,
+                               errors=errors)
 
 
-async def open_find(message: Message, state: FSMContext, bot) -> None:
-    # Without the lock a second tap, or a note prompt opened meanwhile, would be left open with no mode.
-    async with user_lock(state, "prompt"):
-        await cancel_input(bot, state)
-        sent = await message.answer(ui.find_text(), reply_markup=ui.cancel_kb(0, "search"))
-        await start_mode(bot, state, "search", 0, sent.chat.id, sent.message_id)
+async def expire_input(message: Message, bot, state: FSMContext, m: dict) -> None:
+    """Close an input whose timer was lost with a restart, and say so below, where the user is looking."""
+    kind = m["kind"]
+    await end_mode(state)
+    await close_prompt(bot, m, f"{kind}_timeout")
+    # A message with a link is taken as a video, which is answer enough.
+    if not extract_links(message.text or message.caption or "", message.entities or message.caption_entities):
+        again = ui.again_kb(m["vid"], m.get("ask") or f"{kind}_ask")
+        await ui.try_answer(message, t(DEFAULT_LANG, f"{kind}_timeout"), again)
 
 
 async def remember_note(store, tg: int, vid: int, old: str | None) -> int | None:
@@ -249,14 +253,16 @@ async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext,
 _NOT_INPUT = F.text.startswith("/") | F.text.in_({ui.MENU_ARCHIVE, ui.MENU_FIND})
 
 
-@router.message(StateFilter(Mode.note, Mode.tag, Mode.search), _NOT_INPUT)
+# An earlier version waited for a search word in this state; any message ends it and is then handled as usual.
+@router.message(StateFilter("Mode:search"))
+@router.message(StateFilter(Mode.note, Mode.tag), _NOT_INPUT)
 async def on_command_in_mode(message: Message, bot, state: FSMContext) -> None:
     """Cancel the wait mode and raise SkipHandler, so that the command still runs."""
     await cancel_input(bot, state)
     raise SkipHandler
 
 
-@router.message(StateFilter(Mode.note, Mode.tag, Mode.search), F.text, ~_NOT_INPUT)
+@router.message(StateFilter(Mode.note, Mode.tag), F.text, ~_NOT_INPUT)
 async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext, store) -> None:
     text = message.text or ""
     # Parts of one long text are handled concurrently, so only one of them at a time may take the input.
@@ -271,9 +277,14 @@ async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext,
         kind = m["kind"]
         # The timeout task dies with a restart, so the deadline is checked here too.
         if time.time() > m["deadline"]:
-            await end_mode(state)
-            await close_prompt(bot, m, f"{kind}_timeout")
-            raise SkipHandler
+            # The other parts of a long text must not become searches.
+            if len(text) > NOTE_MAX:
+                await state.update_data(skip_until=time.time() + SKIP_SECONDS)
+            await expire_input(message, bot, state, m)
+            # A link is still taken as a video; other text was meant for the input and must not become a search.
+            if extract_links(text, message.entities):
+                raise SkipHandler
+            return
         if extract_links(text, message.entities) and not re.sub(r"https?://\S+", "", text).strip():
             await end_mode(state)
             await close_prompt(bot, m, f"{kind}_link")
@@ -284,10 +295,7 @@ async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext,
             await state.update_data(skip_until=time.time() + SKIP_SECONDS)
         # The input is closed before anything is sent, so that no button or later text can act on it during the save.
         await end_mode(state)
-    if kind == "search":
-        await close_prompt(bot, m)
-        await ui.guard(message, open_results(message, api, state, bot, text.strip()[:200]))
-    elif too_long:
+    if too_long:
         await ui.try_answer(message, t(DEFAULT_LANG, "note_too_long"), ui.video_kb(m["vid"]))
         await close_prompt(bot, m)
     else:

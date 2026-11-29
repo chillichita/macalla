@@ -18,6 +18,12 @@ async def _show(message: Message, bot, screen: Screen, text: str, markup) -> tup
     return sent.chat.id, sent.message_id
 
 
+async def open_find(message: Message, state: FSMContext, bot) -> None:
+    await modes.cancel_input(bot, state)
+    # The bottom keyboard is sent again, so that the hint of the input field stays current.
+    await message.answer(ui.find_text(), reply_markup=ui.reply_kb())
+
+
 async def open_note(message: Message, bot, state: FSMContext, v: dict, screen: Screen = None) -> None:
     """Show the note screen, or ask for the text at once when there is no note yet."""
     vid = v["id"]
