@@ -1,9 +1,11 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 FINAL_STATUSES = ("done", "error")
+PROCESSING_STATUSES = ("pending", "processing")
+Status = Literal["pending", "processing", "done", "error"]
 NOTE_MAX = 4000
 # This limits manual retries counted in videos.retry_count; the worker's automatic retries must not use that column.
 MAX_RETRIES = 3
@@ -64,6 +66,11 @@ class VideoList(BaseModel):
     partial: bool = False
     truncated: bool = False
     tags: list[TagCount] = []
+
+
+class TagList(BaseModel):
+    items: list[TagCount]
+    total: int
 
 
 class TagsPatch(BaseModel):

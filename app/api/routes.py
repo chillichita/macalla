@@ -14,7 +14,7 @@ from app.api.deps import (
     rate_limited_user,
 )
 from app.api.errors import ApiError
-from app.api.search import has_tag, matched_tags, search, where_found
+from app.api.search import has_tag, matched_tags, search, tag_counts, where_found
 from app.api.urls import validate_and_hash
 from app.db.models import Tag, User, Video, VideoTag
 from app.shared.jobs import enqueue_video
@@ -24,6 +24,8 @@ from app.shared.schemas import (
     LinkCreate,
     LinkResult,
     NotePatch,
+    Status,
+    TagList,
     TagsPatch,
     VideoList,
     VideoOut,
@@ -141,7 +143,7 @@ async def _search_list(s: AsyncSession, user: User, q: str, where: list, limit: 
 async def list_videos(
     q: str | None = None,
     tag: list[str] = Query(default=[]),
-    status: str | None = None,
+    status: list[Status] = Query(default=[]),
     unnotified: bool = False,
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0, le=1_000_000),
@@ -157,7 +159,7 @@ async def list_videos(
         raise ApiError(422, "invalid_request")
     where = [Video.user_id == user.id]
     if status:
-        where.append(Video.status == status)
+        where.append(Video.status.in_(status))
     if unnotified:
         where += [Video.status.in_(FINAL_STATUSES), Video.notified_at.is_(None)]
     for name in normalize_tags(tag):
@@ -169,6 +171,19 @@ async def list_videos(
         select(Video).where(*where).order_by(Video.created_at.desc(), Video.id.desc()).limit(limit).offset(offset)
     )).scalars().all()
     return VideoList(items=await _outs(s, user, videos, with_transcript=False), total=total)
+
+
+@router.get("/api/tags", response_model=TagList)
+async def list_tags(
+    limit: int = Query(10, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=1_000_000),
+    user: User = Depends(current_user),
+    s: AsyncSession = Depends(get_session),
+):
+    tags = tag_counts(user)
+    total = (await s.execute(select(func.count()).select_from(tags.subquery()))).scalar_one()
+    rows = (await s.execute(tags.limit(limit).offset(offset))).all()
+    return TagList(items=[{"name": name, "count": n} for name, n in rows], total=total)
 
 
 @router.get("/api/videos/{video_id}", response_model=VideoOut)

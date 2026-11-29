@@ -132,17 +132,22 @@ def where_found(video: Video, tags: list[str], terms: list[Term]) -> dict | None
     return None
 
 
+def tag_counts(user: User, *filters):
+    """Select (name, number of videos) of the user's tags that are on a video, the most used first."""
+    uses = func.count()
+    return (
+        select(Tag.name, uses)
+        .join(VideoTag, VideoTag.tag_id == Tag.id)
+        .join(Video, Video.id == VideoTag.video_id)
+        .where(Tag.user_id == user.id, Video.user_id == user.id, VideoTag.removed.is_(False), *filters)
+        .group_by(Tag.id, Tag.name).order_by(uses.desc(), Tag.name)
+    )
+
+
 async def matched_tags(s: AsyncSession, user: User, terms: list[Term]) -> list[dict]:
     """Return the most used tags whose name holds a term, counted over all videos of the user."""
     names = [_name_matches(t) for t in terms if t.tag]
     if not names:
         return []
-    uses = func.count()
-    rows = (await s.execute(
-        select(Tag.name, uses)
-        .join(VideoTag, VideoTag.tag_id == Tag.id)
-        .join(Video, Video.id == VideoTag.video_id)
-        .where(Tag.user_id == user.id, Video.user_id == user.id, VideoTag.removed.is_(False), or_(*names))
-        .group_by(Tag.id, Tag.name).order_by(uses.desc(), Tag.name).limit(TAGS_SHOWN)
-    )).all()
+    rows = (await s.execute(tag_counts(user, or_(*names)).limit(TAGS_SHOWN))).all()
     return [{"name": name, "count": n} for name, n in rows]
