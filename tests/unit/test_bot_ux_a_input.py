@@ -486,7 +486,7 @@ def test_append_that_fits_exactly_is_saved():
 
 def test_search_failure_from_the_find_mode_sends_a_separate_error_message():
     w = World(video())
-    w.press("fd")
+    w.command("search")
     w.api.errors["search"] = api_error("api_unavailable", 0)
 
     new = w.say("борщ")

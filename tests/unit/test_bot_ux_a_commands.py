@@ -155,13 +155,14 @@ def test_retry_command_accepted_message_later_becomes_the_card():
 @pytest.mark.parametrize("args", [None, "", "abc", "0", "-1", "#4", "1.5", "1234567890"])
 @pytest.mark.parametrize("name", NUMBERED)
 def test_command_without_a_valid_number_opens_the_archive_with_a_hint(name, args):
-    w = World(video())
+    # /retry opens the list of failed videos, the other commands the whole archive.
+    w = World(video(status="error", error_reason="llm_error") if name == "retry" else video())
 
     new = w.command(name, args)
 
     final = new[-1]
     assert lines(final.text)[0] == HEADERS[name] and "#4" in plain(final.text)
-    assert "#4" in [x for r in rows(final.markup) for x in r]
+    assert any(x.startswith("#4 ·") for r in rows(final.markup) for x in r)
     assert writes(w) == [] and w.api.names("get_video") == [] and w.mode() is None
     assert w.api.names("list_videos") == [("list_videos", ALLOWED)]
 

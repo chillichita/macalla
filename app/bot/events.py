@@ -72,7 +72,10 @@ async def deliver(bot, api, telegram_id: int, video_id: int, store) -> str:
             return "skipped"
         markup = ui.card_kb(v)
         msg = await store.get_msg(video_id)
-        if msg and await ui.edit(bot, msg[0], msg[1], card_text(DEFAULT_LANG, v, lead=t(DEFAULT_LANG, "accepted_lead", id=video_id)), markup):
+        lead = t(DEFAULT_LANG, "accepted_lead", id=video_id)
+        # Only the edited message can be the one that showed results; a new message below never is.
+        if msg and await ui.edit(bot, msg[0], msg[1], card_text(DEFAULT_LANG, v, lead=lead),
+                                 ui.card_kb(v, back=await store.msg_has_back(video_id))):
             await _mark(api, telegram_id, video_id)
             return "sent"
         try:

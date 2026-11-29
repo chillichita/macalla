@@ -62,21 +62,20 @@ def api_error(code, status=422, retry_after=None):
 
 
 def run(name, message, api, args=None):
-    """Call commands.on_list or commands.on_search."""
+    """Call commands.on_archive or commands.on_search."""
     from app.bot import commands
 
     fn = getattr(commands, f"on_{name}")
-    if name == "list":
-        asyncio.run(fn(message, api))
-    else:
-        from aiogram.fsm.context import FSMContext
-        from aiogram.fsm.storage.base import StorageKey
-        from aiogram.fsm.storage.memory import MemoryStorage
+    from aiogram.fsm.context import FSMContext
+    from aiogram.fsm.storage.base import StorageKey
+    from aiogram.fsm.storage.memory import MemoryStorage
 
-        bot = SimpleNamespace(edit_message_text=AsyncMock(), edit_message_reply_markup=AsyncMock())
-        message.fake_bot = bot
-        message.answer = AsyncMock(return_value=SimpleNamespace(chat=SimpleNamespace(id=message.chat.id), message_id=9))
-        asyncio.run(fn(message, SimpleNamespace(args=args), api, bot, FSMContext(MemoryStorage(), StorageKey(1, 1, 1))))
+    bot = SimpleNamespace(edit_message_text=AsyncMock(), edit_message_reply_markup=AsyncMock())
+    message.fake_bot = bot
+    message.answer = AsyncMock(return_value=SimpleNamespace(chat=SimpleNamespace(id=message.chat.id), message_id=9))
+    state = FSMContext(MemoryStorage(), StorageKey(1, 1, 1))
+    command = [SimpleNamespace(args=args)] if name == "search" else []
+    asyncio.run(fn(message, *command, api, bot, state))
 
 
 def sent(message) -> list[str]:
@@ -106,7 +105,7 @@ def listing(n, total=None, **over):
     return {"items": [make_video(i + 1, **over) for i in range(n)], "total": n if total is None else total}
 
 
-CALLS = [("search", "text"), ("list", None)]
+CALLS = [("search", "text"), ("archive", None)]
 
 
 @pytest.mark.parametrize("name,args", CALLS)
@@ -142,8 +141,8 @@ def test_search_reply_has_ids_and_shown_counter_and_result_buttons():
     assert "#1" in text and "#2" in text
     assert "Показано 1–2 из 12" in text
     kb = msg.fake_bot.edit_message_text.await_args.kwargs["reply_markup"]
-    assert [b.text for b in kb.inline_keyboard[0]] == ["#1", "#2"]
-    assert [b.text for b in kb.inline_keyboard[1]] == ["Ещё ▶"]
+    assert [row[0].text.split(" ·")[0] for row in kb.inline_keyboard[:2]] == ["#1", "#2"]
+    assert [b.text for b in kb.inline_keyboard[2]] == ["Ещё ▶"]
 
 
 @pytest.mark.parametrize("args", [None, "", "   "])
@@ -172,101 +171,6 @@ def test_search_api_error_answers_with_human_text():
     assert sent(msg)[-1].strip() and "invalid_request" not in sent(msg)[-1]
 
 
-def test_list_calls_api_with_limit_10():
-    msg, api = make_message(), make_api()
-
-    run("list", msg, api)
-
-    api.list_videos.assert_awaited_once_with(ALLOWED, 10)
-
-
-def test_list_reply_has_ids_and_shown_counter():
-    api = make_api(list_videos=AsyncMock(return_value=listing(3, total=3)))
-    msg = make_message()
-
-    run("list", msg, api)
-
-    text = reply_text(msg)
-    assert all(f"#{i}" in text for i in (1, 2, 3))
-    assert "Показано 3 из 3" in text
-
-
-def test_list_empty_archive_has_own_text_distinct_from_empty_search():
-    m1 = make_message()
-
-    from app.bot.messages import t
-
-    run("list", m1, make_api())
-
-    assert reply_text(m1) and "Показано" not in reply_text(m1)
-    assert reply_text(m1) != t("ru", "cmd_empty_search")
-
-
-def test_list_shows_at_most_three_tags_per_entry():
-    api = make_api(list_videos=AsyncMock(return_value=listing(1, ai_tags=["tagone", "tagtwo", "tagthree", "tagfour", "tagfive"], user_tags=[])))
-    msg = make_message()
-
-    run("list", msg, api)
-
-    assert sum(f"tag{n}" in reply_text(msg) for n in ("one", "two", "three", "four", "five")) == 3
-
-
-def test_list_text_hostile_title_author_tags_escaped_once():
-    from app.bot.commands import list_text
-    from app.bot.messages import t  # noqa: F401
-
-    data = listing(1, title=HOSTILE, author=HOSTILE, ai_tags=[HOSTILE], user_tags=["<i>t</i> & co"])
-
-    text = list_text("ru", data)
-
-    assert_valid_html(text)
-    assert "&lt;script&gt;" in text and "<script>" not in text
-
-
-def test_list_text_ampersand_in_title_escaped_exactly_once():
-    from app.bot.commands import list_text
-
-    text = list_text("ru", listing(1, title="Tom & Jerry"))
-
-    assert "Tom &amp; Jerry" in text and "&amp;amp;" not in text
-
-
-def test_list_text_ten_entries_with_maximal_fields_fit_telegram_limit():
-    from app.bot.commands import list_text
-
-    big = "&<" * 5000
-    data = listing(10, total=500, title=big, author=big, ai_tags=[big] * 30, user_tags=[big] * 30, ai_summary=big)
-
-    text = list_text("ru", data)
-
-    assert len(text) <= 4096
-    assert_valid_html(text)
-    assert "#1" in text
-
-
-def test_list_text_with_emoji_fits_telegram_limit_counted_in_utf16_units():
-    from app.bot.commands import list_text
-
-    # Emoji double the UTF-16 length, and '&' pushes the escaped text close to 4096 code points.
-    data = listing(10, title="😀" * 100, ai_tags=["&" * 17 + "x" * 15] * 3, user_tags=[])
-
-    text = list_text("ru", data)
-
-    assert len(text.encode("utf-16-le")) // 2 <= 4096
-    assert_valid_html(text)
-
-
-def test_list_text_none_fields_produce_no_none_text():
-    from app.bot.commands import list_text
-
-    data = listing(2, title=None, author=None, duration_sec=None, ai_summary=None, ai_tags=[], user_tags=[], user_note=None)
-
-    text = list_text("ru", data)
-
-    assert "None" not in text
-    assert "#1" in text and "#2" in text
-
-
 @pytest.mark.parametrize("arg,expected", [("007", 7), ("5", 5), ("123456789", 123456789), ("1", 1)])
 def test_parse_id_valid(arg, expected):
     from app.bot.commands import parse_id
@@ -284,10 +188,10 @@ def test_parse_id_invalid_returns_none(arg):
 def test_non_api_exception_does_not_crash_handler_or_leak_details():
     msg, api = make_message(), make_api(list_videos=AsyncMock(side_effect=RuntimeError("secret detail")))
 
-    run("list", msg, api)
+    run("archive", msg, api)
 
-    text = reply_text(msg)
-    assert text.strip() and "secret detail" not in text
+    text = sent(msg)[-1]
+    assert text.strip() and "secret detail" not in "".join(sent(msg))
 
 
 def test_card_error_has_no_retry_command_text_the_button_replaces_it():

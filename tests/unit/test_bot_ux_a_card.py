@@ -261,7 +261,7 @@ def test_button_of_a_deleted_video_gives_a_toast_and_marks_the_message_deleted(c
     result = w.press(code)
 
     assert result.toast == "❗ Видео уже удалено"
-    assert w.text() == "🗑 Удалено #4" and w.rows() == []
+    assert w.text() == "🗑 Удалено #4" and w.rows() == [["Архив"]]
 
 
 def test_delete_confirm_shows_the_deleted_text_in_message_and_toast():

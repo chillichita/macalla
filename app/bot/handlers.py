@@ -5,7 +5,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
-from app.bot import batch, callbacks, modes, ui
+from app.bot import batch, modes, ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import MAX_LINKS, extract_links, is_unsupported
 from app.bot.messages import DEFAULT_LANG, card_text, t
@@ -42,18 +42,18 @@ async def on_start(message: Message, api: ApiClient, state: FSMContext) -> None:
         return
     await modes.end_mode(state)
     try:
-        total = await callbacks.total_records(api, message.from_user.id)
+        total = (await api.list_videos(message.from_user.id, 1)).get("total", 0)
     # The home screen must work with the API down.
     except Exception as e:
         log.warning("home total failed: %s", type(e).__name__)
         total = 0
-    await message.answer(ui.home_text(total), reply_markup=ui.home_kb())
+    await message.answer(ui.home_text(total), reply_markup=ui.reply_kb())
 
 
 @router.message(Command("help"))
 async def on_help(message: Message) -> None:
     if is_allowed(message):
-        await message.answer(t(DEFAULT_LANG, "help"))
+        await ui.send_help(message)
 
 
 async def _link_reply(api: ApiClient, tg: int, url: str, left: int) -> tuple[str, object, int | None, bool]:
@@ -88,7 +88,7 @@ async def _link_reply(api: ApiClient, tg: int, url: str, left: int) -> tuple[str
 
 async def _one_link(message: Message, api: ApiClient, bot, store, url: str, left: int) -> bool:
     if is_unsupported(url):
-        await message.answer(t(DEFAULT_LANG, "link_unsupported"))
+        await ui.try_answer(message, t(DEFAULT_LANG, "link_unsupported"))
         return True
     sent = await ui.try_answer(message, t(DEFAULT_LANG, "receiving"))
     text, markup, vid, go_on = await _link_reply(api, message.from_user.id, url, left)
@@ -106,7 +106,7 @@ async def on_text(message: Message, api: ApiClient, bot, store, state: FSMContex
     links = extract_links(text, message.entities or getattr(message, "caption_entities", None))
     if not links:
         if not (state and await modes.skipping(message, state)):
-            await message.answer(t(DEFAULT_LANG, "help"))
+            await ui.send_help(message)
         return
     todo, dropped = links[:MAX_LINKS], len(links) - MAX_LINKS
     if len(todo) >= settings.bot_batch_threshold:

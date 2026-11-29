@@ -85,17 +85,19 @@ async def start_input(message: Message, bot, state: FSMContext, kind: str, vid: 
     wait = t(DEFAULT_LANG, "mode_wait", n=minutes, word=plural(minutes, t(DEFAULT_LANG, "plural_minute")))
     # A double tap runs two of these at once, and the second must close the first one's prompt.
     async with user_lock(state, "prompt"):
-        sent = await message.answer(f"{_prompt_head(kind, vid, ask)}\n{wait}", reply_markup=ui.cancel_kb(vid, kind == "tag"))
+        sent = await message.answer(f"{_prompt_head(kind, vid, ask)}\n{wait}", reply_markup=ui.cancel_kb(vid, kind))
         await cancel_input(bot, state)
         await start_mode(bot, state, kind, vid, sent.chat.id, sent.message_id, ref=ref, ask=ask)
 
 
 async def close_prompt(bot, m: dict, key: str | None = None) -> None:
     """Replace the prompt with the outcome, or without a key leave just its question and no buttons."""
-    # The search prompt is the Find screen itself, so it stays as is.
-    if m["kind"] != "search":
-        text = t(DEFAULT_LANG, key, id=m["vid"]) if key else _prompt_head(m["kind"], m["vid"], m.get("ask"))
-        await ui.try_edit(bot, m["chat"], m["msg"], text, None)
+    # The search prompt is the Find screen itself, so only its Cancel button goes.
+    if m["kind"] == "search":
+        await ui.edit_markup(bot, m["chat"], m["msg"], None)
+        return
+    text = t(DEFAULT_LANG, key, id=m["vid"]) if key else _prompt_head(m["kind"], m["vid"], m.get("ask"))
+    await ui.try_edit(bot, m["chat"], m["msg"], text, None)
 
 
 async def cancel_input(bot, state: FSMContext) -> None:
@@ -123,16 +125,20 @@ async def _expire(bot, state: FSMContext, token: int, seconds: float) -> None:
         log.warning("mode timeout failed: %s", type(e).__name__)
 
 
-async def open_results(message: Message, api: ApiClient, state: FSMContext, bot, q: str | None, hint: str | None = None) -> None:
+async def open_results(message: Message, api: ApiClient, state: FSMContext, bot, q: str | None, hint: str | None = None,
+                       errors: bool = False) -> None:
     """End any wait mode, send a new message and turn it into the result list."""
     await end_mode(state)
     sent = await message.answer(t(DEFAULT_LANG, "searching"))
-    await ui.show_results(bot, api, state, message.from_user.id, sent.chat.id, sent.message_id, q, hint=hint)
+    await ui.show_results(bot, api, state, message.from_user.id, sent.chat.id, sent.message_id, q, hint=hint, errors=errors)
 
 
 async def open_find(message: Message, state: FSMContext, bot) -> None:
-    sent = await message.answer(ui.find_text(), reply_markup=ui.back_kb())
-    await start_mode(bot, state, "search", 0, sent.chat.id, sent.message_id)
+    # Without the lock a second tap, or a note prompt opened meanwhile, would be left open with no mode.
+    async with user_lock(state, "prompt"):
+        await cancel_input(bot, state)
+        sent = await message.answer(ui.find_text(), reply_markup=ui.cancel_kb(kind="search"))
+        await start_mode(bot, state, "search", 0, sent.chat.id, sent.message_id)
 
 
 async def remember_note(store, tg: int, vid: int, old: str | None) -> int | None:
@@ -151,7 +157,7 @@ async def _resume(bot, state: FSMContext, m: dict) -> None:
         await close_prompt(bot, m)
         return
     await start_mode(bot, state, m["kind"], m["vid"], m["chat"], m["msg"], ref=m.get("ref"), ask=m.get("ask"))
-    await ui.edit_markup(bot, m["chat"], m["msg"], ui.cancel_kb(m["vid"], m["kind"] == "tag"))
+    await ui.edit_markup(bot, m["chat"], m["msg"], ui.cancel_kb(m["vid"], m["kind"]))
 
 
 class _Refused(Exception):
@@ -234,14 +240,18 @@ async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext,
     await _resume(bot, state, m)
 
 
-@router.message(StateFilter(Mode.note, Mode.tag, Mode.search), F.text.startswith("/"))
+# Commands and the bottom buttons are never input.
+_NOT_INPUT = F.text.startswith("/") | F.text.in_({ui.MENU_ARCHIVE, ui.MENU_FIND})
+
+
+@router.message(StateFilter(Mode.note, Mode.tag, Mode.search), _NOT_INPUT)
 async def on_command_in_mode(message: Message, bot, state: FSMContext) -> None:
     """Cancel the wait mode and raise SkipHandler, so that the command still runs."""
     await cancel_input(bot, state)
     raise SkipHandler
 
 
-@router.message(StateFilter(Mode.note, Mode.tag, Mode.search), F.text)
+@router.message(StateFilter(Mode.note, Mode.tag, Mode.search), F.text, ~_NOT_INPUT)
 async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext, store) -> None:
     text = message.text or ""
     # Parts of one long text are handled concurrently, so only one of them at a time may take the input.
@@ -270,6 +280,7 @@ async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext,
         # The input is closed before anything is sent, so that no button or later text can act on it during the save.
         await end_mode(state)
     if kind == "search":
+        await close_prompt(bot, m)
         await ui.guard(message, open_results(message, api, state, bot, text.strip()[:200]))
     elif too_long:
         await ui.try_answer(message, t(DEFAULT_LANG, "note_too_long"))

@@ -437,10 +437,12 @@ def test_archive_pages_back_and_forth_and_opening_a_card_returns_to_the_same_pag
 
     run(go())
     first = bot.edits[-1]
-    assert "Показано 1–5 из 12" in first["text"] and labels(first["reply_markup"]) == [["#1", "#2", "#3", "#4", "#5"], ["Ещё ▶"]]
+    rows = labels(first["reply_markup"])
+    assert "Показано 1–5 из 12" in first["text"]
+    assert [r[0].split(" ·")[0] for r in rows[1:-1]] == ["#1", "#2", "#3", "#4", "#5"] and rows[-1] == ["Ещё ▶"]
 
     press(api, bot, state, "pg", i=5)
-    assert "Показано 6–10 из 12" in bot.edits[-1]["text"] and labels(bot.edits[-1]["reply_markup"])[1] == ["◀ Раньше", "Ещё ▶"]
+    assert "Показано 6–10 из 12" in bot.edits[-1]["text"] and labels(bot.edits[-1]["reply_markup"])[-1] == ["◀ Раньше", "Ещё ▶"]
 
     press(api, bot, state, "op", v=7)
     assert labels(bot.edits[-1]["reply_markup"])[-1] == ["◀ К результатам"]
@@ -466,38 +468,43 @@ def test_search_with_query_header_and_empty_results():
     assert bot.edits[-1]["text"].startswith("Пока пусто")
 
 
+def open_find(bot, state):
+    from app.bot import modes
+
+    async def go():
+        await modes.open_find(m, state, bot)
+        for task in list(modes._tasks):
+            task.cancel()
+
+    m = message("")
+    run(go())
+    return m
+
+
 def test_find_screen_waits_for_a_word_and_the_word_opens_results():
     api, bot, state = archive(3), Bot(), fsm()
-    press(api, bot, state, "fd")
-    for t in list(__import__("app.bot.modes", fromlist=["_tasks"])._tasks):
-        t.cancel()
-    assert "Найти" in bot.edits[-1]["text"] and run(state.get_data())["mode"]["kind"] == "search"
+    screen = open_find(bot, state)
+    assert "Найти" in screen.answer.await_args.args[0] and run(state.get_data())["mode"]["kind"] == "search"
 
-    m, _ = send_text(api, bot, state, "видео 3")
+    send_text(api, bot, state, "видео 3")
 
     assert "По запросу «видео 3»: 1" in bot.edits[-1]["text"] and run(state.get_state()) is None
 
 
 def test_search_mode_link_only_message_is_a_new_video_not_a_query():
     api, bot, state = archive(3), Bot(), fsm()
-    press(api, bot, state, "fd")
+    open_find(bot, state)
 
     m, skipped = send_text(api, bot, state, "https://vm.tiktok.com/abc/")
 
     assert skipped and run(state.get_state()) is None
 
 
-def test_home_shows_count_with_plural_or_empty_text_and_how_screen_goes_back():
+def test_home_shows_the_video_count_or_empty_text():
     from app.bot import ui
 
-    assert "В архиве 21 запись" in ui.home_text(21) and "В архиве 12 записей" in ui.home_text(12)
+    assert "В архиве 21 видео" in ui.home_text(21) and "В архиве 12 видео" in ui.home_text(12)
     assert "Архив пока пуст" in ui.home_text(0)
-    api, bot, state = archive(2), Bot(), fsm()
-
-    press(api, bot, state, "hp")
-    assert "Как это работает" in bot.edits[-1]["text"] and labels(bot.edits[-1]["reply_markup"]) == [["◀ Назад"]]
-    press(api, bot, state, "hm")
-    assert "В архиве 2 записи" in bot.edits[-1]["text"] and labels(bot.edits[-1]["reply_markup"]) == [["Найти", "Как это работает"]]
 
 
 def test_start_sends_one_home_message_and_survives_an_api_outage():

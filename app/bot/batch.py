@@ -102,9 +102,10 @@ async def run(bot, api, store, tg: int, chat_id: int, links: list[str], *, sleep
                 await ui.edit(bot, chat_id, msg.message_id, _progress(len(finals), n))
                 await sleep(POLL_SECONDS)
         summary = _summary(r, finals, pending, n_links)
-        if not await ui.edit(bot, chat_id, msg.message_id, summary):
+        numbers = ui.numbers_kb(sorted({*finals, *r["dups"], *pending}))
+        if not await ui.edit(bot, chat_id, msg.message_id, summary, numbers):
             # A failed send raises before anything is marked, so the sweep sends the cards.
-            await bot.send_message(chat_id=chat_id, text=summary, parse_mode="HTML")
+            await bot.send_message(chat_id=chat_id, text=summary, parse_mode="HTML", reply_markup=numbers)
         # The summary is the notification, so no separate card follows.
         for vid in finals:
             try:

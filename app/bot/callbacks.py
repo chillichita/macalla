@@ -8,13 +8,13 @@ from aiogram.types import BufferedInputFile, CallbackQuery
 
 from app.bot import actions, modes, ui
 from app.bot.api_client import ApiClient, BotApiError
-from app.bot.links import MAX_LINKS
 from app.bot.messages import (
     CARD_MAX,
     DEFAULT_LANG,
     NO_RETRY,
     Raw,
     can_retry,
+    card_text,
     error_line,
     t,
     tg_len,
@@ -27,10 +27,6 @@ router = Router()
 KEEP_INPUT = {"tv", "cx"}
 # After any other button the message no longer shows the note screen or the card that a note change would redraw.
 NOTE_ACTIONS = {"nt", "na", "nw", "ne", "nd", "nu", "tv"}
-
-
-async def total_records(api: ApiClient, tg: int) -> int:
-    return (await api.list_videos(tg, 1)).get("total", 0)
 
 
 class Ctx:
@@ -50,9 +46,15 @@ class Ctx:
             except TelegramBadRequest:
                 pass
 
-    def has_back(self) -> bool:
+    async def back(self) -> bool:
+        """Tell whether a card in this message needs the way back to results."""
         rows = getattr(getattr(self.cq.message, "reply_markup", None), "inline_keyboard", None) or []
-        return any(getattr(b, "callback_data", "") and ":bk" in (b.callback_data or "") for r in rows for b in r)
+        # The button itself still tells it for a message too old to be remembered.
+        shown = any(":bk" in (getattr(b, "callback_data", None) or "") for r in rows for b in r)
+        return shown or await ui.from_results(self.state, self.chat, self.msg)
+
+    async def show_gone(self) -> None:
+        await ui.edit(self.bot, self.chat, self.msg, t(DEFAULT_LANG, "gone", id=self.cb.v), ui.gone_kb(await self.back()))
 
     async def video(self) -> dict | None:
         """Return the current record, or None after showing it as deleted in the message and a toast."""
@@ -62,7 +64,7 @@ class Ctx:
             if e.code != "not_found":
                 raise
             await self.ack(t(DEFAULT_LANG, "toast_gone"))
-            await ui.edit(self.bot, self.chat, self.msg, t(DEFAULT_LANG, "gone", id=self.cb.v), None)
+            await self.show_gone()
             return None
 
     async def done_video(self) -> dict | None:
@@ -77,7 +79,7 @@ class Ctx:
 async def a_redraw(c: Ctx) -> None:
     v = await c.video()
     if v:
-        await ui.show_card(c.bot, c.chat, c.msg, v, back=c.has_back())
+        await ui.show_card(c.bot, c.chat, c.msg, v, back=await c.back())
 
 
 async def a_text(c: Ctx) -> None:
@@ -134,8 +136,8 @@ async def a_tag(c: Ctx, remove: bool) -> None:
                   ui.remove_kb(v["id"], data["names"], set(ui.tag_names(v2)), c.cb.i if remove else None))
 
 
-async def _back_to_card(c: Ctx, v: dict, *, back: bool = False) -> None:
-    await ui.show_card(c.bot, c.chat, c.msg, v, back=back)
+async def _back_to_card(c: Ctx, v: dict) -> None:
+    await ui.show_card(c.bot, c.chat, c.msg, v, back=await c.back())
     # A note returned later must still update this card.
     await ui.remember_view(c.state, v["id"], c.chat, c.msg, "card")
 
@@ -144,7 +146,7 @@ async def a_tags_done(c: Ctx) -> None:
     await c.state.update_data(tags=None)
     v = await c.video()
     if v:
-        await _back_to_card(c, v, back=c.has_back())
+        await _back_to_card(c, v)
 
 
 async def a_note(c: Ctx) -> None:
@@ -165,8 +167,7 @@ async def a_input(c: Ctx, kind: str, ask: str) -> None:
 async def a_note_done(c: Ctx) -> None:
     v = await c.video()
     if v:
-        await ui.show_card(c.bot, c.chat, c.msg, v)
-        await ui.remember_view(c.state, v["id"], c.chat, c.msg, "card")
+        await _back_to_card(c, v)
 
 
 async def a_erase(c: Ctx) -> None:
@@ -224,13 +225,16 @@ async def _restore(c: Ctx) -> None:
 
 
 async def a_cancel(c: Ctx) -> None:
-    kind = "tag" if c.cb.i else "note"
+    kind = ui.INPUT_KINDS[c.cb.i]
     m = await modes.get_mode(c.state)
     outcome = "dead"
     if m and m["kind"] == kind and m["msg"] == c.msg:
         await modes.end_mode(c.state)
         if time.time() <= m["deadline"]:
             outcome = "cancel"
+    # A search has nothing that could be lost, so a late Cancel reads like a timely one.
+    if kind == "search":
+        outcome = "cancel"
     # Edit in every case: a prompt whose mode is long gone must close too.
     await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, f"{kind}_{outcome}"), None)
 
@@ -245,7 +249,7 @@ async def a_delete_cancel(c: Ctx) -> None:
     v = await c.video()
     if v:
         await c.ack(t(DEFAULT_LANG, "toast_delete_cancel"))
-        await _back_to_card(c, v, back=c.has_back())
+        await _back_to_card(c, v)
 
 
 async def a_delete(c: Ctx) -> None:
@@ -255,7 +259,7 @@ async def a_delete(c: Ctx) -> None:
         if e.code != "not_found":
             raise
     await c.ack(t(DEFAULT_LANG, "toast_deleted", id=c.cb.v))
-    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, "gone", id=c.cb.v), None)
+    await c.show_gone()
 
 
 async def a_retry(c: Ctx) -> None:
@@ -265,7 +269,7 @@ async def a_retry(c: Ctx) -> None:
     # The API accepts a retry of a video that is over the limits, so an old button is refused here.
     if v.get("status") == "error" and not can_retry(v):
         await c.ack(error_line(DEFAULT_LANG, v) if v.get("error_reason") in NO_RETRY else t(DEFAULT_LANG, "toast_retry_limit"))
-        await ui.show_card(c.bot, c.chat, c.msg, v, back=c.has_back())
+        await ui.show_card(c.bot, c.chat, c.msg, v, back=await c.back())
         return
     try:
         await c.api.retry_video(c.tg, c.cb.v)
@@ -281,36 +285,46 @@ async def a_retry(c: Ctx) -> None:
         raise
     await c.ack(t(DEFAULT_LANG, "toast_retried"))
     if await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, "accepted", id=c.cb.v), None):
-        await c.store.set_msg(c.cb.v, c.chat, c.msg)
-
-
-async def a_home(c: Ctx) -> None:
-    await ui.edit(c.bot, c.chat, c.msg, ui.home_text(await total_records(c.api, c.tg)), ui.home_kb())
-
-
-async def a_how(c: Ctx) -> None:
-    await ui.edit(c.bot, c.chat, c.msg, ui.how_text(MAX_LINKS), ui.back_kb())
-
-
-async def a_find(c: Ctx) -> None:
-    await ui.edit(c.bot, c.chat, c.msg, ui.find_text(), ui.back_kb())
-    await modes.start_mode(c.bot, c.state, "search", 0, c.chat, c.msg)
+        await c.store.set_msg(c.cb.v, c.chat, c.msg, back=await c.back())
 
 
 async def a_page(c: Ctx) -> None:
-    q = ((await c.state.get_data()).get("search") or {}).get("q")
-    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, q, c.cb.i)
+    errors = c.cb.v == 1
+    q = None if errors else ((await c.state.get_data()).get("search") or {}).get("q")
+    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, q, c.cb.i, errors=errors)
+
+
+async def a_filter(c: Ctx) -> None:
+    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, None, errors=c.cb.i == 1)
+
+
+async def a_archive(c: Ctx) -> None:
+    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, None)
 
 
 async def a_open(c: Ctx) -> None:
     v = await c.video()
     if v:
+        await ui.remember_results(c.state, c.chat, c.msg)
         await ui.show_card(c.bot, c.chat, c.msg, v, back=True)
+
+
+async def a_batch_open(c: Ctx) -> None:
+    # The batch summary must stay as it is, so even a deleted video only gets a toast.
+    try:
+        v = await c.api.get_video(c.tg, c.cb.v)
+    except BotApiError as e:
+        if e.code != "not_found":
+            raise
+        await c.ack(t(DEFAULT_LANG, "toast_gone"))
+        return
+    await c.cq.message.answer(card_text(DEFAULT_LANG, v), reply_markup=ui.card_kb(v))
 
 
 async def a_back(c: Ctx) -> None:
     s = (await c.state.get_data()).get("search") or {}
-    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, s.get("q"), s.get("offset", 0))
+    await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, s.get("q"), s.get("offset", 0),
+                          errors=s.get("errors", False))
 
 
 # "mo", "ls" and "tt" come from keyboards that are no longer sent; they redraw the current screen.
@@ -321,7 +335,7 @@ _ACTIONS = {
     "nt": a_note, "na": lambda c: a_input(c, "note", "note_append"), "nw": lambda c: a_input(c, "note", "note_replace"),
     "ne": a_erase, "nd": a_note_done, "nu": a_restore, "cx": a_cancel,
     "dl": a_delete_preview, "dn": a_delete_cancel, "dy": a_delete, "rt": a_retry,
-    "hm": a_home, "hp": a_how, "fd": a_find, "pg": a_page, "op": a_open, "bk": a_back,
+    "pg": a_page, "fl": a_filter, "ar": a_archive, "op": a_open, "bo": a_batch_open, "bk": a_back,
 }
 
 

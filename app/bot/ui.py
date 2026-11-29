@@ -6,9 +6,15 @@ from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
 from aiogram.types import InlineKeyboardButton as Btn
-from aiogram.types import InlineKeyboardMarkup, Message
+from aiogram.types import (
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+)
 
 from app.bot.api_client import ApiClient, BotApiError
+from app.bot.links import MAX_LINKS
 from app.bot.messages import (
     CARD_MAX,
     DEFAULT_LANG,
@@ -18,7 +24,6 @@ from app.bot.messages import (
     cut,
     esc,
     hashtag,
-    plural,
     t,
     tag_names,
     tg_len,
@@ -30,8 +35,13 @@ PAGE = 5
 MAX_TAG_BUTTONS = 30
 # Telegram shows at most this many characters on a button without cutting it on a phone.
 LABEL_MAX = 20
-# Remembered note screens and cards per user, the oldest dropped first.
+# Remembered note screens, cards and result messages per user, the oldest dropped first.
 MAX_VIEWS = 10
+RESULT_LABEL_MAX = 40
+# The bottom buttons send their label as an ordinary text message.
+MENU_ARCHIVE, MENU_FIND = t(DEFAULT_LANG, "btn_archive"), t(DEFAULT_LANG, "btn_find")
+# The position is the "i" of the Cancel button.
+INPUT_KINDS = ("note", "tag", "search")
 UNAVAILABLE = {"queue_unavailable", "rate_limiter_unavailable", "api_unavailable"}
 
 
@@ -131,8 +141,8 @@ def restore_kb(vid: int, ver: int | None) -> InlineKeyboardMarkup | None:
     return None if ver is None else _kb([_b("btn_restore_note", a="nu", v=vid, i=ver)])
 
 
-def cancel_kb(vid: int, tag: bool = False) -> InlineKeyboardMarkup:
-    return _kb([_b("btn_cancel", a="cx", v=vid, i=int(tag))])
+def cancel_kb(vid: int = 0, kind: str = "note") -> InlineKeyboardMarkup:
+    return _kb([_b("btn_cancel", a="cx", v=vid, i=INPUT_KINDS.index(kind))])
 
 
 def delete_kb(vid: int) -> InlineKeyboardMarkup:
@@ -140,39 +150,66 @@ def delete_kb(vid: int) -> InlineKeyboardMarkup:
     return _kb([_b("btn_cancel", a="dn", v=vid), danger])
 
 
-def home_kb() -> InlineKeyboardMarkup:
-    return _kb([_b("btn_find", a="fd"), _b("btn_how", a="hp")])
+def reply_kb() -> ReplyKeyboardMarkup:
+    row = [KeyboardButton(text=MENU_ARCHIVE), KeyboardButton(text=MENU_FIND)]
+    return ReplyKeyboardMarkup(keyboard=[row], resize_keyboard=True, is_persistent=True)
 
 
-def back_kb() -> InlineKeyboardMarkup:
-    return _kb([_b("btn_back", a="hm")])
+async def send_help(message: Message) -> None:
+    await message.answer(t(DEFAULT_LANG, "help"), reply_markup=reply_kb())
 
 
-def results_kb(items: list[dict], offset: int, total: int) -> InlineKeyboardMarkup:
-    ids = [_btn(f"#{v['id']}", a="op", v=v["id"]) for v in items]
+def gone_kb(back: bool) -> InlineKeyboardMarkup:
+    return _kb([_b("btn_to_results", a="bk") if back else _b("btn_archive", a="ar")])
+
+
+def numbers_kb(ids: list[int]) -> InlineKeyboardMarkup | None:
+    btns = [_btn(f"#{i}", a="bo", v=i) for i in ids]
+    return _kb(*[btns[n : n + 5] for n in range(0, len(btns), 5)]) if btns else None
+
+
+def _filter_row(errors: bool) -> list[Btn]:
+    labels = [t(DEFAULT_LANG, "btn_filter_all"), t(DEFAULT_LANG, "btn_filter_errors")]
+    return [_btn(t(DEFAULT_LANG, "btn_selected", label=Raw(x)) if i == errors else x, a="fl", i=i) for i, x in enumerate(labels)]
+
+
+# A button label is plain text, so nothing here is escaped.
+def _result_label(v: dict) -> str:
+    title = " ".join((v.get("title") or "").split())
+    if not title:
+        status = v.get("status")
+        key = "untitled" if status == "done" else "result_failed" if status == "error" else "result_pending"
+        title = t(DEFAULT_LANG, key)
+    return cut(t(DEFAULT_LANG, "result_label", id=v["id"], title=Raw(title)), RESULT_LABEL_MAX)
+
+
+def results_kb(items: list[dict], offset: int, total: int, errors: bool | None) -> InlineKeyboardMarkup:
+    """errors is None for search results, which have no archive filter."""
+    top = [] if errors is None else _filter_row(errors)
+    videos = [[_btn(_result_label(v), a="op", v=v["id"])] for v in items]
+    flag = int(bool(errors))
     nav = []
     if offset > 0:
-        nav.append(_b("btn_prev", a="pg", i=max(offset - PAGE, 0)))
+        nav.append(_b("btn_prev", a="pg", v=flag, i=max(offset - PAGE, 0)))
     if offset + PAGE < total:
-        nav.append(_b("btn_next", a="pg", i=offset + PAGE))
-    return _kb(ids, nav)
+        nav.append(_b("btn_next", a="pg", v=flag, i=offset + PAGE))
+    return _kb(top, *videos, nav)
 
 
 def home_text(total: int) -> str:
-    meta = t(DEFAULT_LANG, "home_meta", n=total, word=plural(total, t(DEFAULT_LANG, "plural_record"))) if total else t(DEFAULT_LANG, "home_meta_empty")
-    return "\n".join([t(DEFAULT_LANG, "home_title"), t(DEFAULT_LANG, "home_body"), meta])
-
-
-def how_text(max_links: int) -> str:
-    return "\n".join([t(DEFAULT_LANG, "how_title"), t(DEFAULT_LANG, "how_body"), t(DEFAULT_LANG, "how_meta", max=max_links)])
+    meta = t(DEFAULT_LANG, "home_meta", n=total) if total else t(DEFAULT_LANG, "home_meta_empty")
+    return t(DEFAULT_LANG, "start", max=MAX_LINKS, meta=Raw(meta))
 
 
 def find_text() -> str:
     return t(DEFAULT_LANG, "find_prompt") + "\n" + t(DEFAULT_LANG, "find_meta")
 
 
-def results_text(items: list[dict], offset: int, total: int, q: str | None) -> str:
-    head = t(DEFAULT_LANG, "results_head_q", q=cut(q, 60, collapse=True), total=total) if q else t(DEFAULT_LANG, "results_head_all", total=total)
+def results_text(items: list[dict], offset: int, total: int, q: str | None, errors: bool = False) -> str:
+    if q:
+        head = t(DEFAULT_LANG, "results_head_q", q=cut(q, 60, collapse=True), total=total)
+    else:
+        head = t(DEFAULT_LANG, "results_head_errors" if errors else "results_head_all", total=total)
     lines = [f"<b>{head}</b>"]
     for v in items:
         status = v.get("status")
@@ -320,20 +357,41 @@ async def redraw_view(bot, state: FSMContext, v: dict) -> None:
     if view == "note":
         await try_edit(bot, chat, msg, note_text(v), note_kb(v))
     else:
-        await try_edit(bot, chat, msg, card_text(DEFAULT_LANG, v), card_kb(v))
+        back = await from_results(state, chat, msg)
+        await try_edit(bot, chat, msg, card_text(DEFAULT_LANG, v), card_kb(v, back=back))
+
+
+# A message that has shown results keeps its way back while it shows a card or the deleted notice.
+async def from_results(state: FSMContext, chat: int, msg: int) -> bool:
+    return [chat, msg] in ((await state.get_data()).get("from_results") or [])
+
+
+async def remember_results(state: FSMContext, chat: int, msg: int) -> None:
+    kept = [x for x in (await state.get_data()).get("from_results") or [] if x != [chat, msg]]
+    await state.update_data(from_results=[*kept, [chat, msg]][-MAX_VIEWS:])
 
 
 async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: int, msg: int, q: str | None, offset: int = 0,
-                       hint: str | None = None) -> None:
-    data = await (api.search(tg, q, PAGE, offset) if q else api.list_videos(tg, PAGE, offset))
+                       hint: str | None = None, errors: bool = False) -> None:
+    async def fetch(at: int) -> dict:
+        if q:
+            return await api.search(tg, q, PAGE, at)
+        return await api.list_videos(tg, PAGE, at, **({"status": "error"} if errors else {}))
+
+    data = await fetch(offset)
     if not data["items"] and offset > 0:
         offset = 0
-        data = await (api.search(tg, q, PAGE, 0) if q else api.list_videos(tg, PAGE, 0))
-    await state.update_data(search={"q": q, "offset": offset})
+        data = await fetch(0)
+    await state.update_data(search={"q": q, "offset": offset, "errors": errors})
+    await remember_results(state, chat, msg)
     if not data["items"]:
-        text = t(DEFAULT_LANG, "results_none" if q else "results_empty_archive")
-        kb = back_kb() if q is None else home_kb()
-        await edit(bot, chat, msg, text, kb)
+        if q:
+            await edit(bot, chat, msg, t(DEFAULT_LANG, "results_none"), None)
+        elif errors:
+            await edit(bot, chat, msg, t(DEFAULT_LANG, "results_no_errors"), _kb(_filter_row(True)))
+        else:
+            await edit(bot, chat, msg, t(DEFAULT_LANG, "results_empty_archive"), None)
         return
-    text = results_text(data["items"], offset, data["total"], q)
-    await edit(bot, chat, msg, f"{hint}\n{text}" if hint else text, results_kb(data["items"], offset, data["total"]))
+    text = results_text(data["items"], offset, data["total"], q, errors)
+    kb = results_kb(data["items"], offset, data["total"], None if q else errors)
+    await edit(bot, chat, msg, f"{hint}\n{text}" if hint else text, kb)

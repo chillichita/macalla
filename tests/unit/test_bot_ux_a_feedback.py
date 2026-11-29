@@ -1,6 +1,5 @@
 """Feedback: link intake, saving a note or a tag, batch and list texts, help."""
 
-import asyncio
 
 import pytest
 from aiogram.exceptions import TelegramBadRequest
@@ -21,15 +20,6 @@ from unit.test_bot_ux_a_base import (
 
 ACCEPTING = "⏳ Принимаю ссылку…"
 ACCEPTED = ["Принято #13", "⏳ Обрабатываю…", "Скачиваю, распознаю речь, пишу резюме"]
-HELP = "\n".join([
-    "Пришлите ссылку на видео TikTok (можно несколько в одном сообщении), и я добавлю его в архив.",
-    "Заметка, теги и удаление: кнопками под видео.",
-    "",
-    "/search слово: поиск",
-    "/archive: архив",
-    "/list: последние видео текстом",
-    "/note 30, /tag 30, /delete 30, /retry 30: то же, что кнопки под видео #30",
-])
 
 
 @pytest.fixture(autouse=True)
@@ -242,22 +232,6 @@ def test_batch_summary_lines_carry_their_icons(expected):
     w = finished_batch()
 
     assert expected in lines(w.chat.edits[-1][1])
-
-
-def test_help_has_the_agreed_text():
-    from app.bot.messages import t
-
-    assert t("ru", "help") == HELP
-
-
-def test_on_help_sends_the_agreed_text():
-    from app.bot import handlers
-
-    w = World()
-
-    asyncio.run(handlers.on_help(w.message("/help")))
-
-    assert [m.text for m in w.chat.new] == [HELP]
 
 
 def test_list_marks_a_failed_video_with_the_error_icon():

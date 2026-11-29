@@ -17,6 +17,15 @@ from app.bot.store import Store
 from app.config import settings
 
 log = logging.getLogger("macalla.bot")
+# The other commands work but stay out of the menu.
+MENU_COMMANDS = ("start", "search", "errors", "help")
+
+
+async def set_menu(bot) -> None:
+    try:
+        await bot.set_my_commands([BotCommand(command=c, description=t(DEFAULT_LANG, f"menu_{c}")) for c in MENU_COMMANDS])
+    except Exception as e:
+        log.warning("set_my_commands failed: %s", type(e).__name__)
 
 
 async def main() -> None:
@@ -41,11 +50,7 @@ async def main() -> None:
     r = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=30)
     store = Store(r)
     dp["api"], dp["store"] = api, store
-    try:
-        await bot.set_my_commands([BotCommand(command=c, description=t(DEFAULT_LANG, f"menu_{c}"))
-                                   for c in ("start", "search", "archive")])
-    except Exception as e:
-        log.warning("set_my_commands failed: %s", type(e).__name__)
+    await set_menu(bot)
     tasks = [asyncio.create_task(events.consume(bot, api, r, store=store)), asyncio.create_task(events.sweep_loop(bot, api, store=store))]
     try:
         await dp.start_polling(bot)

@@ -95,8 +95,8 @@ def test_start_sends_home_with_buttons():
     feed(dp, bot, msg("/start", command=True))
 
     (m,) = [c for c in calls if isinstance(c, SendMessage)]
-    assert "Macalla" in m.text and "В архиве 2 записи" in m.text
-    assert [b.text for b in m.reply_markup.inline_keyboard[0]] == ["Найти", "Как это работает"]
+    assert "Macalla" in m.text and "В архиве 2 видео" in m.text
+    assert [b.text for b in m.reply_markup.keyboard[0]] == ["Архив", "Найти"]
 
 
 def test_button_press_is_parsed_edited_and_answered():
