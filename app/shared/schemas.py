@@ -49,6 +49,7 @@ class VideoOut(BaseModel):
     duration_sec: int | None = None
     transcript: str | None = None
     ai_summary: str | None = None
+    ai_title: str | None = None
     ai_tags: list[str] = []
     user_tags: list[str] = []
     user_note: str | None = None

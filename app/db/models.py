@@ -31,8 +31,12 @@ NAMING = {
 
 # Search queries must use this exact expression to hit ix_videos_search_trgm.
 SEARCH_EXPR = (
-    "(translate(coalesce(title, '') || ' ' || coalesce(author, '') || ' ' || coalesce(transcript, '') || ' '"
-    " || coalesce(ai_summary, '') || ' ' || coalesce(user_note, ''), 'ёЁ’ʼ', 'еЕ'''''))"
+    "(translate(coalesce(title, '') || ' ' || coalesce(ai_title, '') || ' ' || coalesce(author, '') || ' '"
+    " || coalesce(transcript, '') || ' '"
+    # The source label of a summary is left out, or a search for "speech" would find nearly every video.
+    " || regexp_replace(coalesce(ai_summary, ''), '^(По речи и описанию|По речи|По описанию): ', '') || ' '"
+    " || coalesce(user_note, ''),"
+    " 'ёЁ’ʼ', 'еЕ'''''))"
 )
 
 TS = dict(type_=DateTime(timezone=True), server_default=func.now())
@@ -85,6 +89,8 @@ class Video(Base):
     language: Mapped[str | None] = mapped_column(String)
     transcript_confidence: Mapped[float | None] = mapped_column(Float)
     ai_summary: Mapped[str | None] = mapped_column(Text)
+    # A short title from the model, shown when the original one is only hashtags or empty.
+    ai_title: Mapped[str | None] = mapped_column(Text)
     user_note: Mapped[str | None] = mapped_column(Text)
     edited_by_user: Mapped[bool] = mapped_column(Boolean, server_default="false")
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

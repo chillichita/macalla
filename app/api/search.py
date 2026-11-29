@@ -7,10 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import SEARCH_EXPR, Tag, User, Video, VideoTag
 from app.shared.search import PLAIN_SIGNS, SIGNS, normalize, query_words, stem
+from app.shared.summary import LABEL_PATTERN, without_label
 
 # The order is the priority of a match; tags have no column of their own.
-FIELDS = (("title", Video.title), ("author", Video.author), ("tag", None), ("summary", Video.ai_summary),
-          ("note", Video.user_note), ("transcript", Video.transcript))
+FIELDS = (("title", (Video.title, Video.ai_title)), ("author", (Video.author,)), ("tag", ()),
+          ("summary", (Video.ai_summary,)), ("note", (Video.user_note,)), ("transcript", (Video.transcript,)))
 SNIPPET_MAX, SNIPPET_LEAD = 80, 30
 TAGS_SHOWN = 3
 
@@ -54,6 +55,9 @@ def _contains(column, text: str):
 
 
 def _plain(column):
+    # The source label of a summary is not something the user can be looking for.
+    if column is Video.ai_summary:
+        column = func.regexp_replace(column, LABEL_PATTERN, "")
     return func.translate(column, SIGNS, PLAIN_SIGNS)
 
 
@@ -75,9 +79,9 @@ def _any_field(user: User, term: Term):
     return or_(match, has_tag(user, _name_matches(term))) if term.tag else match
 
 
-def _in_field(user: User, column, terms: list[Term]):
-    if column is not None:
-        return or_(*[_contains(_plain(column), t.text) for t in terms])
+def _in_field(user: User, columns: tuple, terms: list[Term]):
+    if columns:
+        return or_(*[_contains(_plain(column), t.text) for column in columns for t in terms])
     names = [_name_matches(t) for t in terms if t.tag]
     return has_tag(user, or_(*names)) if names else false()
 
@@ -86,7 +90,7 @@ async def search(s: AsyncSession, user: User, q: str, where: list, limit: int, o
     """Find the videos that hold every word, or if none does, those that hold some; where filters by user and more."""
     terms, truncated = parse(q)
     hits = [_any_field(user, t) for t in terms]
-    rank = case(*[(_in_field(user, column, terms), i) for i, (_, column) in enumerate(FIELDS)], else_=len(FIELDS))
+    rank = case(*[(_in_field(user, columns, terms), i) for i, (_, columns) in enumerate(FIELDS)], else_=len(FIELDS))
     order = [rank, Video.created_at.desc(), Video.id.desc()]
 
     async def count(condition) -> int:
@@ -117,18 +121,20 @@ def _snippet(value: str, needle: str) -> str:
 
 def where_found(video: Video, tags: list[str], terms: list[Term]) -> dict | None:
     """Name the best field that holds any term, with the text to show for it."""
-    for field, column in FIELDS:
+    for field, columns in FIELDS:
         for term in terms:
-            if column is None:
+            if not columns:
                 for name in tags if term.tag else []:
                     shown = normalize(name).replace(" ", "_") if term.hashed else normalize(name)
                     if term.tag in shown:
                         return {"field": field, "text": name}
-                continue
-            value = getattr(video, column.key)
-            if value and term.text in normalize(value):
-                text = None if field == "title" else value if field == "author" else _snippet(value, term.text)
-                return {"field": field, "text": text}
+            for column in columns:
+                value = getattr(video, column.key)
+                if value and column is Video.ai_summary:
+                    value = without_label(value)
+                if value and term.text in normalize(value):
+                    text = None if field == "title" else value if field == "author" else _snippet(value, term.text)
+                    return {"field": field, "text": text}
     return None
 
 
