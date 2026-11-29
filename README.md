@@ -1,74 +1,221 @@
 # Macalla
 
-Архив видео из TikTok. Ссылку присылают Telegram-боту или в API, дальше воркер скачивает ролик, расшифровывает речь, делает краткое резюме с тегами и сохраняет запись в Postgres. Архив можно искать и редактировать (теги, заметки, удаление, повтор) через бота и API.
+A personal archive of TikTok videos. Send a link, get back what was said.
 
-## Сервисы
+*Macalla* is Irish for "echo": the echo of what was said in your saved videos.
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.12-3776ab?logo=python&logoColor=white">
+  <img src="https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white">
+  <img src="https://img.shields.io/badge/aiogram-3-26a5e4?logo=telegram&logoColor=white">
+  <img src="https://img.shields.io/badge/PostgreSQL-17-4169e1?logo=postgresql&logoColor=white">
+  <img src="https://img.shields.io/badge/Redis-7%20%2B%20RQ-dc382d?logo=redis&logoColor=white">
+  <img src="https://img.shields.io/badge/faster--whisper-local-5b7a5e">
+  <img src="https://img.shields.io/badge/AI-Claude%20Haiku%205.5-d97757?logo=anthropic&logoColor=white">
+  <img src="https://img.shields.io/badge/Docker-Compose-2496ed?logo=docker&logoColor=white">
+  <img src="https://img.shields.io/badge/License-MIT-yellow.svg">
+</p>
+
+## Table of Contents
+
+- [The Problem](#the-problem)
+- [Key Features](#key-features)
+- [Tech Stack](#tech-stack)
+- [Architecture](#architecture)
+- [API](#api)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Tests](#tests)
+- [Process & Learnings](#process--learnings)
+- [Future Ideas](#future-ideas)
+- [License](#license)
+
+## The Problem
+
+Friends send me TikTok links in Telegram faster than I can watch them. They piled up, and I couldn't find an app that keeps an archive of links and takes them straight from Telegram.
+
+So I built one: forward a link to the bot, and it replies with a short summary and tags. Later, any message to the bot is a search.
+
+> `https://vm.tiktok.com/...` → #45 · "Pasta in 10 minutes" · summary · `#recipe` `#pasta`
+
+**The hard part: messy speech.** Local Whisper struggles with Ukrainian, surzhyk and songs, and many videos have no speech at all. So the summary names its source (speech, description or both) and flags badly recognised speech. Search covers every field, ignores word endings and drops filler words.
+
+## Key Features
+
+- **Link intake**: up to 10 TikTok links in one message; short links, `m.`/`www.` hosts and tracking parameters all resolve to one video, so the same video is never stored twice.
+- **Local transcription**: faster-whisper runs on your machine, no audio leaves it. The video file is deleted after processing, success or failure.
+- **AI summary and tags**: Claude Haiku 5.5 writes an "about" line plus 3-7 points when the video has advice or facts, a short title and 3-5 tags that prefer tags you already use.
+- **Search by plain text**: any message without a link is a search over all fields. All words must match; if none match together, videos matching some of them are shown, best first. Each result says where it matched.
+- **Tags and filters**: a tag screen with counters, filters by status (all, in progress, errors).
+- **Ask the archive**: `/ask` answers a question from your summaries, tags and notes and cites video numbers, which are checked against the database.
+- **Voice commands**: a voice message up to 30 s becomes a search or a question by its first word. Audio is never kept.
+- **Editing**: tags, a personal note, delete, retry a failed video, from a button or a command alike.
+- **Progress**: the "accepted" message updates as the video is downloaded, transcribed and summarised.
+- **Languages**: Russian and Ukrainian; interface and summary language are separate settings (`/language`).
+- **Private by default**: a whitelist of Telegram ids; strangers get no reply and create no data.
+
+## Tech Stack
+
+**Bot:** aiogram 3 (long polling), FSM state in Redis
+
+**API:** FastAPI · async SQLAlchemy 2 + asyncpg · Pydantic v2 · pydantic-settings
+
+**Worker:** RQ · yt-dlp · ffmpeg · faster-whisper · Anthropic SDK (`claude-haiku-5-5`) · sync SQLAlchemy + psycopg 3
+
+**Database:** PostgreSQL 17 (`pgvector/pgvector:pg17`) · Alembic · `pg_trgm` search index
+
+**Queue and events:** Redis 7 · RQ jobs · Redis Streams
+
+**Testing:** pytest (unit, integration against real Postgres, e2e against the live compose stack) · ruff
+
+## Architecture
 
 ```mermaid
 flowchart LR
     TG([Telegram]) <--> bot
     bot -->|HTTP| api
-    api -->|читает и пишет| postgres[(postgres)]
-    api -->|задача RQ| redis[(redis)]
-    redis -->|задача| worker
-    worker -->|результат| postgres
-    worker -->|событие в Redis Stream| redis
-    redis -->|событие| bot
+    api -->|read / write| postgres[(postgres)]
+    api -->|RQ job| redis[(redis)]
+    redis -->|job| worker
+    worker -->|result| postgres
+    worker -->|event, Redis Stream| redis
+    redis -->|event| bot
 ```
 
-| Сервис | Что делает |
+| Service | What it does |
 |---|---|
-| `api` | FastAPI на `127.0.0.1:8000`: принимает ссылки, отдаёт и меняет записи, ставит задачи в очередь |
-| `worker` | RQ-воркер (очередь `macalla-tasks`): обрабатывает видео |
-| `bot` | Telegram-бот на aiogram: общается с API, присылает карточки результата |
-| `postgres` | база данных (образ `pgvector/pgvector:pg17`) |
-| `redis` | очередь задач, поток событий, служебное состояние воркера и бота |
+| `api` | FastAPI on `127.0.0.1:8000`: accepts links, reads and edits records, enqueues jobs |
+| `worker` | RQ worker (queue `macalla-tasks`): processes videos. A second worker process on its own queue answers questions and voice commands, so they never wait behind videos |
+| `bot` | aiogram bot: talks to the API, sends result cards |
+| `postgres` | the single source of truth |
+| `redis` | job queue, event stream, worker and bot state |
 
-### Путь видео
+### The path of one video
 
-1. Бот отправляет ссылку в `POST /api/links`. API проверяет, что хост принадлежит TikTok, создаёт запись (дубликат у того же пользователя не создаётся) и ставит задачу в очередь.
-2. Воркер скачивает ролик (yt-dlp).
-3. Извлекает аудио (ffmpeg).
-4. Расшифровывает речь (faster-whisper).
-5. Делает резюме и теги (Anthropic, по умолчанию `claude-haiku-5-5`).
-6. Сохраняет результат в Postgres: `done` или `error` с кодом причины.
-7. Публикует событие в Redis Stream, бот читает его и присылает карточку.
+1. The bot sends the link to `POST /api/links`. The API checks that the host is TikTok, creates the record (no duplicate for the same user) and enqueues a job.
+2. The worker downloads the video (yt-dlp).
+3. Extracts the audio (ffmpeg).
+4. Transcribes it (faster-whisper).
+5. Writes the summary, title and tags (Anthropic).
+6. Saves the result to Postgres: `done`, or `error` with a reason code.
+7. Publishes an event to a Redis Stream; the bot reads it and edits the "accepted" message into a card.
 
-Запасное скачивание через Playwright пока есть только в `probe.py` (отдельный локальный прогон пайплайна без БД, API и бота), в воркер оно ещё не перенесено.
+The bot holds no business logic: it only calls the API. The model key lives in the worker only.
 
-## Быстрый старт (Windows, PowerShell)
+## API
 
-Нужны Python 3.12 или новее и Docker Desktop.
+Every request needs the `X-Api-Key` header; the bot also sends the user's Telegram id. Every query is filtered by user.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/health` | Health check |
+| POST | `/api/links` | Add a TikTok link (10 per minute) |
+| GET | `/api/videos` | List videos: pagination, status filter, word search |
+| GET | `/api/videos/{id}` | Get one video |
+| PATCH | `/api/videos/{id}/tags` | Add or remove tags |
+| PATCH | `/api/videos/{id}/note` | Set the personal note |
+| DELETE | `/api/videos/{id}` | Delete a video |
+| POST | `/api/videos/{id}/retry` | Queue a failed video again |
+| POST | `/api/videos/{id}/notified` | Mark the result card as delivered |
+| GET | `/api/tags` | The user's tags with counters |
+| POST | `/api/ask` | Ask the archive a question |
+
+## Project Structure
+
+```
+macalla/
+├── app/
+│   ├── api/                  → FastAPI app, routes, search query
+│   ├── bot/                  → aiogram bot: handlers, screens, texts
+│   ├── worker/               → RQ tasks and the download → transcribe → summarise pipeline
+│   ├── db/                   → SQLAlchemy models and sessions
+│   ├── shared/               → schemas and rules shared by all services
+│   └── config.py             → settings from the environment
+├── migrations/               → Alembic migrations
+├── tests/                    → unit/, integration/ (Postgres), e2e/ (live stack)
+├── requirements/             → per-image requirements and pinned constraints
+├── Dockerfile.api | .bot | .worker
+├── docker-compose.yml        → the full stack, no data-store ports
+├── docker-compose.override.yml → dev: publishes Postgres and Redis on 127.0.0.1
+├── probe.py                  → standalone pipeline run, no DB/API/bot
+├── LICENSE                   → MIT
+└── README.md
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Python 3.12+
+- Docker Desktop
+- A Telegram bot token from [@BotFather](https://t.me/BotFather) and an Anthropic API key
+
+### Quick start (Docker)
 
 ```powershell
 py -3 -m venv .venv; .venv\Scripts\Activate.ps1
 pip install -r requirements/all.txt
 
-Copy-Item .env.example .env              # заполните DB_PASSWORD, API_KEY, ANTHROPIC_API_KEY, ALLOWED_USER_IDS (с пустым списком API и бот никого не пускают); для бота ещё TELEGRAM_BOT_TOKEN
-
-docker compose up postgres redis -d      # открывает 127.0.0.1:5432 и 127.0.0.1:6379
-alembic upgrade head                     # миграции применяются вручную
-docker compose up --build -d             # все 5 сервисов
+Copy-Item .env.example .env              # fill in DB_PASSWORD, API_KEY, ANTHROPIC_API_KEY,
+                                         # ALLOWED_USER_IDS and TELEGRAM_BOT_TOKEN
+docker compose up postgres redis -d      # publishes 127.0.0.1:5432 and 127.0.0.1:6379
+alembic upgrade head                     # migrations are applied manually
+docker compose up --build -d             # the full stack
 ```
 
-API отвечает на `GET http://127.0.0.1:8000/health`. В адресах внутри `.env` используйте `127.0.0.1`, а не `localhost`: с Docker Desktop на Windows подключения к `localhost` могут зависать на несколько секунд.
+Compose refuses to start without the secrets. With an empty `ALLOWED_USER_IDS` the API and the bot let nobody in. Without `TELEGRAM_BOT_TOKEN` the bot exits and restarts in a loop.
 
-На сервере запускайте только базовый файл, тогда порты Postgres и Redis не публикуются:
+The API answers at `http://127.0.0.1:8000/health`. Use `127.0.0.1`, not `localhost`, in `.env`: with Docker Desktop on Windows every new connection to `localhost` can stall for seconds.
+
+### On a server
+
+Run the base file only, so Postgres and Redis publish no ports:
 
 ```powershell
 docker compose -f docker-compose.yml up -d
 ```
 
-## Тесты
+### Local development
 
 ```powershell
 pip install -r requirements/dev.txt
+docker compose up postgres redis -d
+alembic upgrade head
+python -m uvicorn app.api.main:app --reload     # API on :8000
 ```
 
-| Уровень | Команда | Что нужно |
-|---|---|---|
-| unit | `python -m pytest tests/unit` (то же, что `-m "not docker"`) | ничего внешнего |
-| integration | `python -m pytest tests/integration` | запущенный Postgres (`docker compose up postgres -d`); тесты создают одноразовые базы. Без Postgres они пропускаются |
-| e2e | `python -m pytest tests/e2e` | Docker Desktop и заполненный `.env`; собирает и поднимает стек, после прогона останавливает его, включая Postgres |
+## Tests
 
-Метки `docker` (integration и e2e) и `slow` (e2e) ставятся по папке в `tests/conftest.py`. Запускайте integration и e2e отдельными командами.
+| Level | Command | Needs |
+|---|---|---|
+| unit | `python -m pytest -m "not docker"` | nothing external |
+| integration | `python -m pytest tests/integration` | Postgres running (`docker compose up postgres -d`); tests create throwaway databases and are skipped without Postgres |
+| e2e | `python -m pytest tests/e2e` | Docker Desktop and a filled `.env`; builds and starts the stack, then stops it |
+
+Lint: `ruff check app tests migrations`. Architecture rules (which layer may import what) are tests too: `tests/unit/test_architecture.py`. Run integration and e2e as separate commands.
+
+## Process & Learnings
+
+- **Postgres is the truth, Redis is only transport**: a job lost with Redis is not a lost video. On worker start, rows stuck in `pending` or `processing` are queued again from their status.
+- **A link is not an identity**: the same TikTok video arrives as `vm.tiktok.com` short links, mobile hosts and URLs with tracking parameters. The duplicate key is a hash of the video id taken after the redirect, unique per user.
+- **Every outside input is hostile until checked**: only TikTok hosts are fetched, and the final host is checked again after a redirect; yt-dlp and ffmpeg get argument lists, never a shell string; the transcript is passed to the model as data, with a fixed JSON output schema.
+- **Each service gets only its own secrets**: compose passes variables one by one instead of a shared `env_file`; the worker has no API key, the API has no model key.
+- **Two drivers on purpose**: the API is async (asyncpg); the worker is sync (psycopg) and creates its engine per job, because RQ forks a process for each job.
+- **Local speech recognition is the weak spot**: songs, surzhyk and silent videos taught the summary to name its source and to admit when the speech was not understood.
+- **A bot is a UI**: no dead ends after any message, one action behaves the same from a button and a command, and every command is visible in the menu.
+
+## Future Ideas
+
+- [ ] Playwright download fallback when yt-dlp is blocked
+- [ ] Measure cost and quality on real links; tune the Whisper model
+- [ ] Photo posts
+- [ ] Import from TikTok, Telegram and Viber exports
+- [ ] Daily `pg_dump` backups
+- [ ] Telegram Mini App for browsing and editing
+- [ ] Semantic search with embeddings (pgvector)
+- [ ] YouTube and Instagram as new sources
+- [ ] Cloud transcription presets and a monthly spending cap
+
+## License
+
+[MIT](LICENSE) © 2026 Macalla
