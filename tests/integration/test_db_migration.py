@@ -9,11 +9,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import Base, User, Video
-
-SEARCH = (
-    "(coalesce(title,'') || ' ' || coalesce(transcript,'') || ' ' || coalesce(ai_summary,'')"
-    " || ' ' || coalesce(user_note,''))"
-)
+from integration.test_db_migration_0006 import search_expr
 
 
 def hsh(c="a"):
@@ -146,7 +142,7 @@ def test_invalid_tag_origin_rejected(s):
 
 def test_search_uses_trigram_index(s):
     s.execute(text("SET LOCAL enable_seqscan = off"))
-    plan = "\n".join(r[0] for r in s.execute(text(f"EXPLAIN SELECT id FROM videos WHERE {SEARCH} % 'привет'")))
+    plan = "\n".join(r[0] for r in s.execute(text(f"EXPLAIN SELECT id FROM videos WHERE {search_expr()} % 'привет'")))
     assert "Index Scan" in plan or "Bitmap Index Scan" in plan, plan
     assert "Seq Scan" not in plan, plan
 
@@ -154,7 +150,7 @@ def test_search_uses_trigram_index(s):
 def test_search_index_definition(s):
     d = s.execute(text("select indexdef from pg_indexes where indexname = 'ix_videos_search_trgm'")).scalar().lower()
     assert "using gin" in d and "gin_trgm_ops" in d
-    for col in ("title", "transcript", "ai_summary", "user_note"):
+    for col in ("title", "author", "transcript", "ai_summary", "user_note"):
         assert col in d
 
 

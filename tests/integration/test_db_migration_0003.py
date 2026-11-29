@@ -55,7 +55,7 @@ def test_upgrade_backfills_done_and_error_rows_but_not_pending_or_processing(cfg
             c.execute(text("TRUNCATE users CASCADE"))
 
 
-def test_upgrade_from_empty_table_is_ok_and_head_is_0005(cfg, engine):
+def test_upgrade_from_empty_table_is_ok_and_head_is_0006(cfg, engine):
     from alembic.script import ScriptDirectory
 
-    assert ScriptDirectory.from_config(cfg).get_current_head() == "0005"
+    assert ScriptDirectory.from_config(cfg).get_current_head() == "0006"

@@ -43,4 +43,5 @@ def test_user_id_in_query_is_ignored_on_list(api):
 
 def test_valid_headers_on_empty_account_give_json_list_not_500(api):
     r = api.request("GET", "/api/videos")
-    assert r.status_code == 200 and r.json() == {"items": [], "total": 0}
+    empty = {"items": [], "total": 0, "partial": False, "truncated": False, "tags": []}
+    assert r.status_code == 200 and r.json() == empty
