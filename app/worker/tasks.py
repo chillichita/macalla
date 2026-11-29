@@ -11,7 +11,7 @@ from app.db.models import Tag, User, Video, VideoTag
 from app.db.session import get_sync_sessionmaker
 from app.shared.tags import MAX_TAGS_PER_VIDEO
 from app.worker.infra import get_redis, pace_download, publish_event, video_lock
-from app.worker.pipeline import NO_SPEECH, PipelineError, PipelineResult, run
+from app.worker.pipeline import PipelineError, PipelineResult, run
 
 log = logging.getLogger(__name__)
 EXISTING_TAGS_MAX = 50
@@ -128,7 +128,7 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
     try:
         with Session.begin() as s:
             row = s.execute(update(Video).where(*_processing(video_id)).values(
-                status="done", error_reason=NO_SPEECH if res.no_speech else None, title=res.title, author=res.author,
+                status="done", error_reason=res.flag, title=res.title, ai_title=res.ai_title, author=res.author,
                 duration_sec=res.duration_sec, transcript=res.transcript, language=res.language,
                 transcript_model=res.transcript_model, ai_summary=res.summary,
                 llm_input_tokens=res.input_tokens, llm_output_tokens=res.output_tokens).returning(Video.edited_by_user)).first()
@@ -141,4 +141,4 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
             hit = s.execute(update(Video).where(*_processing(video_id)).values(
                 status="error", error_reason="internal_error").returning(Video.id)).first()
         return ("error", "internal_error") if hit else None
-    return ("done", NO_SPEECH if res.no_speech else None) if row else None
+    return ("done", res.flag) if row else None
