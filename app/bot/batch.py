@@ -5,7 +5,15 @@ import time
 from app.bot import ui
 from app.bot.api_client import BotApiError
 from app.bot.links import is_unsupported
-from app.bot.messages import DEFAULT_LANG, Raw, esc, plural, short_reason, t
+from app.bot.messages import (
+    DEFAULT_LANG,
+    Raw,
+    display_title,
+    esc,
+    plural,
+    short_reason,
+    t,
+)
 from app.shared.schemas import FINAL_STATUSES
 
 log = logging.getLogger("macalla.bot")
@@ -61,7 +69,7 @@ def _summary(r: dict, finals: dict[int, dict], pending: set[int], n_links: int) 
         lines.append("")
     for v in sorted(finals.values(), key=lambda x: x["id"]):
         if v.get("status") == "done":
-            lines.append(t(DEFAULT_LANG, "batch_line_ok", id=v["id"], title=(v.get("title") or t(DEFAULT_LANG, "untitled"))[:80]))
+            lines.append(t(DEFAULT_LANG, "batch_line_ok", id=v["id"], title=(display_title(DEFAULT_LANG, v) or t(DEFAULT_LANG, "untitled"))[:80]))
         else:
             lines.append(t(DEFAULT_LANG, "batch_line_err", id=v["id"], reason=Raw(short_reason(DEFAULT_LANG, v))))
     if r["dups"]:

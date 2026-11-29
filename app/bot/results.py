@@ -12,12 +12,14 @@ from app.bot.messages import (
     Raw,
     card_text,
     cut,
+    display_title,
     esc,
     hashtag,
     short_reason,
     t,
 )
 from app.shared.schemas import PROCESSING_STATUSES
+from app.shared.summary import without_label
 
 PAGE = 5
 TAG_PAGE = 10
@@ -88,7 +90,7 @@ def results_text(items: list[dict], offset: int, total: int, head: str, *, searc
     """A search shows where each video was found; the other lists show the start of the summary."""
     lines = [f"<b>{head}</b>", *notes]
     for v in items:
-        status, title = v.get("status"), v.get("title")
+        status, title = v.get("status"), display_title(DEFAULT_LANG, v)
         if status == "error":
             shown = t(DEFAULT_LANG, "card_error", text=Raw(short_reason(DEFAULT_LANG, v)))
             if title:
@@ -101,7 +103,7 @@ def results_text(items: list[dict], offset: int, total: int, head: str, *, searc
             if found := _found_line(v.get("match")):
                 lines.append(f"<i>{found}</i>")
         elif v.get("ai_summary"):
-            lines.append(f"<i>{esc(cut(v['ai_summary'], 90, collapse=True))}</i>")
+            lines.append(f"<i>{esc(cut(without_label(v['ai_summary']), 90, collapse=True))}</i>")
     lines.append("\n" + t(DEFAULT_LANG, "results_shown", a=offset + 1, b=offset + len(items), total=total))
     return "\n".join(lines)
 

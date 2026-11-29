@@ -22,6 +22,7 @@ from app.bot.messages import (
     can_retry,
     card_text,
     cut,
+    display_title,
     esc,
     hashtag,
     t,
@@ -29,6 +30,7 @@ from app.bot.messages import (
     tg_len,
 )
 from app.config import settings
+from app.shared.summary import without_label
 
 log = logging.getLogger("macalla.bot")
 MAX_TAG_BUTTONS = 30
@@ -198,7 +200,8 @@ def find_text() -> str:
 
 
 def delete_text(v: dict) -> str:
-    preview = cut(v.get("ai_summary") or v.get("title") or "", 90, collapse=True)
+    summary = without_label(v.get("ai_summary") or "")
+    preview = cut(summary or display_title(DEFAULT_LANG, v) or "", 90, collapse=True)
     n = len(v.get("ai_tags") or []) + len(v.get("user_tags") or [])
     return t(DEFAULT_LANG, "delete_preview", id=v["id"], preview=preview, tags=n,
              note=Raw(t(DEFAULT_LANG, "note_yes" if v.get("user_note") else "note_no")))

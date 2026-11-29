@@ -1,4 +1,5 @@
 import html
+import re
 
 from app.shared.schemas import MAX_RETRIES
 
@@ -152,6 +153,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "batch_nothing_new": "<b>Новых видео не добавлено</b>",
         "batch_line_ok": "#{id} {title}",
         "untitled": "без названия",
+        "title_by_author": "Видео от {author}",
         "batch_line_err": "❗ #{id} не получилось: {reason}",
         "batch_dups": "Уже были в архиве: {ids}",
         "batch_unsupported": "Другие площадки, пока не поддерживаются: {n}",
@@ -226,6 +228,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "card_head_notitle": "<b>#{id}</b>",
         "card_no_speech": "<i>Речи в видео нет, резюме по описанию</i>",
         "card_no_speech_empty": "<i>Речи в видео нет, описания тоже нет: резюме не из чего составить</i>",
+        "card_unclear_speech": "<i>Речь распознана плохо, резюме по описанию</i>",
+        "card_unclear_speech_empty": "<i>Речь распознана плохо, а описания нет: резюме не из чего составить</i>",
         "card_in_progress": "<i>⏳ Ещё обрабатывается. Когда закончу, пришлю результат.</i>",
         "card_tags": "{tags}",
         "card_note": "Заметка: {note}",
@@ -336,10 +340,27 @@ def short_reason(lang: str | None, v: dict) -> str:
     return t(lang, f"card_err_{code}")
 
 
+_HASHTAG = re.compile(r"#\w+")
+# yt-dlp gives a video without a description this title.
+_NO_TITLE = re.compile(r"\s*TikTok video #\d+\s*")
+
+
+def display_title(lang: str | None, v: dict) -> str | None:
+    """Return the title to show, unescaped: the original without hashtags, else the model's, else one naming the author."""
+    for title in (v.get("title"), v.get("ai_title")):
+        if not title or _NO_TITLE.fullmatch(title):
+            continue
+        shown = " ".join(_HASHTAG.sub(" ", title).split())
+        # Emoji or punctuation left beside the hashtags names nothing.
+        if any(c.isalnum() for c in shown):
+            return shown
+    return t(lang, "title_by_author", author=Raw(v["author"])) if v.get("author") else None
+
+
 # Cut fields before escaping, so that a cut never lands inside an HTML entity.
 def _card(lang: str | None, v: dict, div: int, lead: str | None) -> str:
     n = lambda base: max(base // div, 2)  # noqa: E731
-    title, vid = v.get("title"), v["id"]
+    title, vid = display_title(lang, v), v["id"]
     ok = v.get("status") == "done"
     lines = [lead] if lead else []
     lines.append(t(lang, "card_head", id=vid, title=cut(title, n(200))) if title else t(lang, "card_head_notitle", id=vid))
@@ -353,10 +374,11 @@ def _card(lang: str | None, v: dict, div: int, lead: str | None) -> str:
     if meta:
         lines.append(f"<i>{esc(' · '.join(meta))}</i>")
     if ok:
-        if v.get("error_reason") == "no_speech":
-            lines.append(t(lang, "card_no_speech" if v.get("ai_summary") else "card_no_speech_empty"))
+        flag = v.get("error_reason")
+        if flag in ("no_speech", "unclear_speech"):
+            lines.append(t(lang, f"card_{flag}" if v.get("ai_summary") else f"card_{flag}_empty"))
         if v.get("ai_summary"):
-            lines.append(f"<blockquote>{esc(cut(v['ai_summary'], n(1500)))}</blockquote>")
+            lines.append(f"<blockquote>{esc(cut(v['ai_summary'], n(2000)))}</blockquote>")
     elif v.get("status") in ("pending", "processing"):
         lines.append(t(lang, "card_in_progress"))
     else:
