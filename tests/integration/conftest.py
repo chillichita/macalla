@@ -120,4 +120,7 @@ def db(api_dburl, monkeypatch):
     yield d
     d.sql("TRUNCATE users CASCADE")
     eng.dispose()
+    # A dropped sessionmaker keeps its pooled connections open, and the suite then runs out of them.
+    if get_sync_sessionmaker.cache_info().currsize:
+        get_sync_sessionmaker().kw["bind"].dispose()
     get_sync_sessionmaker.cache_clear()
