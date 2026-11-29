@@ -54,8 +54,8 @@ class ApiClient:
         params = {"q": q, "limit": limit, **({"offset": offset} if offset else {})}
         return await self.request("GET", "/api/videos", telegram_id, params=params)
 
-    async def list_videos(self, telegram_id: int, limit: int = 10, offset: int = 0) -> dict:
-        params = {"limit": limit, **({"offset": offset} if offset else {})}
+    async def list_videos(self, telegram_id: int, limit: int = 10, offset: int = 0, status: str | None = None) -> dict:
+        params = {"limit": limit, **({"offset": offset} if offset else {}), **({"status": status} if status else {})}
         return await self.request("GET", "/api/videos", telegram_id, params=params)
 
     async def patch_tags(self, telegram_id: int, video_id: int, add: list[str], remove: list[str]) -> dict:

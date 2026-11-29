@@ -13,16 +13,21 @@ class Store:
         self._r = redis
 
     # The finished card later replaces the message recorded here.
-    async def set_msg(self, video_id: int, chat_id: int, message_id: int) -> None:
-        await self._r.set(f"macalla:bot:msg:{video_id}", f"{chat_id}:{message_id}", ex=settings.bot_msg_ttl)
+    async def set_msg(self, video_id: int, chat_id: int, message_id: int, back: bool = False) -> None:
+        """back marks a message that showed results, so that the finished card keeps the way back to them."""
+        value = f"{chat_id}:{message_id}" + (":back" if back else "")
+        await self._r.set(f"macalla:bot:msg:{video_id}", value, ex=settings.bot_msg_ttl)
 
     async def get_msg(self, video_id: int) -> tuple[int, int] | None:
         raw = await self._r.get(f"macalla:bot:msg:{video_id}")
         try:
-            chat, msg = str(raw).split(":")
+            chat, msg = str(raw).removesuffix(":back").split(":")
             return int(chat), int(msg)
         except (TypeError, ValueError):
             return None
+
+    async def msg_has_back(self, video_id: int) -> bool:
+        return str(await self._r.get(f"macalla:bot:msg:{video_id}")).endswith(":back")
 
     async def set_batch(self, video_id: int) -> None:
         await self._r.set(f"macalla:bot:batch:{video_id}", "1", ex=BATCH_TTL)

@@ -33,13 +33,19 @@ def pytest_collection_modifyitems(items):
 
 class FakeStore:
     def __init__(self):
-        self.msgs, self.batch, self.prev = {}, set(), {}
+        self.msgs, self.batch, self.prev, self.back = {}, set(), {}, set()
 
-    async def set_msg(self, vid, chat, msg):
+    async def set_msg(self, vid, chat, msg, back=False):
         self.msgs[vid] = (chat, msg)
+        self.back.discard(vid)
+        if back:
+            self.back.add(vid)
 
     async def get_msg(self, vid):
         return self.msgs.get(vid)
+
+    async def msg_has_back(self, vid):
+        return vid in self.back
 
     async def set_batch(self, vid):
         self.batch.add(vid)
