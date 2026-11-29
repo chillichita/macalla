@@ -34,7 +34,7 @@ from unit.test_bot_ux_b_base import (
     numbered,
 )
 
-ITEM = "#4 · Борщ"
+ITEM = "#4"
 DELETED = "🗑 Удалено #4"
 TAGS = "Теги (2)"
 
@@ -193,7 +193,7 @@ def test_back_restores_the_search_query_and_page():
     w = B(*numbered(12))
     m = w.show("search", "видео")
     w.tap(m.id, NEXT)
-    w.tap(m.id, "#7 · видео 7")
+    w.tap(m.id, "#7")
 
     w.tap(m.id, BACK[0])
 
@@ -208,7 +208,7 @@ def test_back_restores_the_filter_and_page(source, status, head):
     w = B(*numbered(12, status="error", error_reason="llm_error"), video(100))
     m = w.show(source)
     w.tap(m.id, NEXT)
-    w.tap(m.id, "#7 · видео 7")
+    w.tap(m.id, "#7")
 
     w.tap(m.id, BACK[0])
 
@@ -236,7 +236,7 @@ def test_back_after_a_delete_shows_the_results_without_the_video():
 
     w.tap(m.id, BACK[0])
 
-    assert w.rows(m.id) == [ALL, ["#5 · Суп"]]
+    assert w.rows(m.id) == [ALL, ["#5"]]
 
 
 @pytest.mark.parametrize("code", ["mo", "tg", "dy"])
@@ -277,7 +277,7 @@ def test_archive_button_after_a_delete_opens_all_videos_in_the_same_message():
 
     result = w.tap(m.id, "Архив")
 
-    assert result.new == [] and w.rows(m.id) == [ALL, ["#5 · Суп"]]
+    assert result.new == [] and w.rows(m.id) == [ALL, ["#5"]]
     assert w.api.listed[-1] == (ALLOWED, 0, None)
 
 
@@ -298,7 +298,7 @@ def test_browsing_buttons_call_the_api_with_the_current_users_id():
     w.tap(m.id, "Ошибки")
     w.tap(m.id, "Все")
     w.press("bo", v=VID)
-    w.tap(m.id, "#10 · видео 10")
+    w.tap(m.id, "#10")
     w.tap(m.id, BACK[0])
     w.press("ar")
 

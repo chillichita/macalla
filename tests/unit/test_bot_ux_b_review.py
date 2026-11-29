@@ -10,7 +10,7 @@ from unit.test_bot_ux_a_base import VID, link, patch_settings, real_store, rows,
 from unit.test_bot_ux_b_base import BACK, B, failed
 
 CANCEL = [["Отмена"]]
-ITEM = "#4 · Борщ"
+ITEM = "#4"
 
 
 @pytest.fixture(autouse=True)

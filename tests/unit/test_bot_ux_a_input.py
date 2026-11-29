@@ -106,7 +106,7 @@ def test_input_timeout_edits_the_prompt_and_ends_the_mode(monkeypatch, kind):
 
     run(go())
 
-    assert w.text(PROMPT) == TIMED_OUT[kind] and w.rows(PROMPT) == []
+    assert w.text(PROMPT) == TIMED_OUT[kind] and w.rows(PROMPT) == [["Написать заново"], ["◀ К видео #4"]]
     assert w.mode() is None
 
 
@@ -138,7 +138,7 @@ def test_cancel_button_of_the_prompt_ends_the_input_without_an_icon(kind):
 
     w.tap(prompt.id, "Отмена")
 
-    assert w.text(prompt.id) == CANCELLED[kind] and w.rows(prompt.id) == []
+    assert w.text(prompt.id) == CANCELLED[kind] and w.rows(prompt.id) == [["◀ К видео #4"]]
     assert w.mode() is None
 
 
@@ -168,7 +168,7 @@ def test_a_new_input_closes_the_previous_prompt(first, second):
 
     (newer,) = w.press(BUTTON[second]).new
 
-    assert w.text(prompt.id) == CANCELLED[first] and w.rows(prompt.id) == []
+    assert w.text(prompt.id) == CANCELLED[first] and w.rows(prompt.id) == [["◀ К видео #4"]]
     assert w.mode()["kind"] == second and w.mode()["msg"] == newer.id
 
 
@@ -198,7 +198,7 @@ def test_text_after_another_button_is_not_saved_as_a_note():
 
 @pytest.mark.parametrize(
     "name,args",
-    [("note", None), ("note", "5"), ("tag", "5"), ("delete", "5"), ("retry", "5"), ("list", None),
+    [("note", None), ("note", "5"), ("tag", "5"), ("delete", "5"), ("retry", "5"), ("archive", None),
      ("archive", None), ("search", "борщ")],
 )
 def test_a_command_cancels_the_current_input(name, args):

@@ -11,6 +11,7 @@ from unit.test_bot_ux_a_base import (
     TT,
     VID,
     World,
+    buttons,
     link,
     patch_settings,
     plain,
@@ -130,7 +131,7 @@ def test_changed_note_without_a_kept_previous_one_has_no_return_button(action, d
     if action == "Заменить":
         new = w.say("новая")
 
-    assert shown(new) == [done] and new[-1].markup is None
+    assert shown(new) == [done] and [b.text for b in buttons(new[-1].markup)] == ["◀ К видео #4"]
 
 
 def test_erase_during_a_slow_save_keeps_the_saved_text_returnable():
@@ -168,7 +169,7 @@ def test_double_tap_leaves_one_open_prompt(code):
 
     run(go())
 
-    open_prompts = [m for m in w.chat.new if m.markup]
+    open_prompts = [m for m in w.chat.new if "Отмена" in [b.text for b in buttons(m.markup)]]
     assert len(open_prompts) == 1 and w.mode()["msg"] == open_prompts[0].id
 
 

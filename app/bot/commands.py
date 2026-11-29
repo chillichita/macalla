@@ -41,7 +41,7 @@ async def on_find(message: Message, bot, state: FSMContext) -> None:
         await ui.guard(message, modes.open_find(message, state, bot))
 
 
-@router.message(Command("archive", "list"))
+@router.message(Command("archive"))
 @router.message(F.text == ui.MENU_ARCHIVE)
 async def on_archive(message: Message, api: ApiClient, bot, state: FSMContext) -> None:
     if is_allowed(message):
@@ -70,7 +70,7 @@ async def _by_number(message: Message, command: CommandObject, api: ApiClient, b
 async def _open_editable(message: Message, api: ApiClient, vid: int, rest: str, show) -> None:
     v = await api.get_video(message.from_user.id, vid)
     if problem := ui.not_ready(v):
-        await message.answer(problem)
+        await message.answer(problem, reply_markup=ui.video_kb(vid))
         return
     if rest:
         await message.answer(t(DEFAULT_LANG, "cmd_text_ignored"))
@@ -103,10 +103,11 @@ async def on_retry(message: Message, command: CommandObject, api: ApiClient, bot
         tg = message.from_user.id
         v = await api.get_video(tg, vid)
         if v.get("status") != "error":
-            await message.answer(t(DEFAULT_LANG, "cmd_not_retryable", id=vid))
+            await message.answer(t(DEFAULT_LANG, "cmd_not_retryable", id=vid), reply_markup=ui.video_kb(vid))
         # The API accepts a retry of a video that is over the limits, so the bot refuses it here.
         elif not can_retry(v):
-            await message.answer(card_text(DEFAULT_LANG, v), reply_markup=ui.card_kb(v))
+            lead = t(DEFAULT_LANG, "retry_refused", id=vid)
+            await message.answer(card_text(DEFAULT_LANG, v, lead=lead), reply_markup=ui.card_kb(v))
         else:
             await api.retry_video(tg, vid)
             sent = await message.answer(t(DEFAULT_LANG, "accepted", id=vid))

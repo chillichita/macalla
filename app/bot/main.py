@@ -17,8 +17,7 @@ from app.bot.store import Store
 from app.config import settings
 
 log = logging.getLogger("macalla.bot")
-# The other commands work but stay out of the menu.
-MENU_COMMANDS = ("start", "search", "errors", "help")
+MENU_COMMANDS = ("start", "search", "archive", "errors", "note", "tag", "delete", "retry", "help")
 
 
 async def set_menu(bot) -> None:

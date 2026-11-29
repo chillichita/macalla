@@ -314,7 +314,7 @@ class World:
             except SkipHandler:
                 pass
         command = SimpleNamespace(args=args)
-        if name in ("archive", "list"):
+        if name == "archive":
             await commands.on_archive(message, self.api, self.bot, self.state)
         elif name == "search":
             await commands.on_search(message, command, self.api, self.bot, self.state)

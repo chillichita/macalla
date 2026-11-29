@@ -71,7 +71,8 @@ async def _link_reply(api: ApiClient, tg: int, url: str, left: int) -> tuple[str
             v = await api.get_video(tg, vid)
         # The card is a courtesy: the plain status still answers the user.
         except BotApiError:
-            return t(DEFAULT_LANG, "link_done" if res["status"] == "done" else "link_error", id=vid), None, None, True
+            text = t(DEFAULT_LANG, "link_done" if res["status"] == "done" else "link_error", id=vid)
+            return text, ui.video_kb(vid), None, True
         lead = t(DEFAULT_LANG, "dup_error" if v.get("status") == "error" else "dup_lead", id=vid)
         return card_text(DEFAULT_LANG, v, lead=lead), ui.card_kb(v), None, True
     except BotApiError as e:
@@ -105,7 +106,11 @@ async def on_text(message: Message, api: ApiClient, bot, store, state: FSMContex
         return
     links = extract_links(text, message.entities or getattr(message, "caption_entities", None))
     if not links:
-        if not (state and await modes.skipping(message, state)):
+        if state and await modes.skipping(message, state):
+            return
+        if text.startswith("/"):
+            await message.answer(t(DEFAULT_LANG, "unknown_command"), reply_markup=ui.reply_kb())
+        else:
             await ui.send_help(message)
         return
     todo, dropped = links[:MAX_LINKS], len(links) - MAX_LINKS

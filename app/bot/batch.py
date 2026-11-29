@@ -5,7 +5,7 @@ import time
 from app.bot import ui
 from app.bot.api_client import BotApiError
 from app.bot.links import is_unsupported
-from app.bot.messages import DEFAULT_LANG, ERR_CODES, Raw, esc, plural, t
+from app.bot.messages import DEFAULT_LANG, Raw, esc, plural, short_reason, t
 from app.shared.schemas import FINAL_STATUSES
 
 log = logging.getLogger("macalla.bot")
@@ -18,11 +18,6 @@ BAD_LINK = {"invalid_url", "host_not_allowed", "unresolved_link"}
 
 def _progress(k: int, n: int) -> str:
     return t(DEFAULT_LANG, "batch_progress", k=k, n=n, word=plural(n, t(DEFAULT_LANG, "plural_link")), bar=ui.progress_bar(k, n))
-
-
-def _reason(v: dict) -> Raw:
-    code = v.get("error_reason") if v.get("error_reason") in ERR_CODES else "unknown"
-    return Raw(t(DEFAULT_LANG, f"card_err_{code}"))
 
 
 async def _accept(api, store, tg: int, links: list[str]) -> dict:
@@ -54,15 +49,21 @@ async def _accept(api, store, tg: int, links: list[str]) -> dict:
 def _summary(r: dict, finals: dict[int, dict], pending: set[int], n_links: int) -> str:
     ok = [v for v in finals.values() if v.get("status") == "done"]
     bad = [v for v in finals.values() if v.get("status") == "error"]
-    lines = [t(DEFAULT_LANG, "batch_done", ok=len(ok), n=len(r["track"]))]
+    if r["track"]:
+        head = t(DEFAULT_LANG, "batch_done", ok=len(ok), n=len(r["track"]))
+    else:
+        refused = r["unsupported"] or r["photo"] or r["bad"] or r["failed"] or r["rate"] is not None
+        head = t(DEFAULT_LANG, "batch_all_dups" if r["dups"] and not refused else "batch_nothing_new")
+    lines = [head]
     if bad or r["failed"]:
         lines.append(t(DEFAULT_LANG, "batch_errors", n=len(bad) + r["failed"]))
-    lines.append("")
+    if finals:
+        lines.append("")
     for v in sorted(finals.values(), key=lambda x: x["id"]):
         if v.get("status") == "done":
             lines.append(t(DEFAULT_LANG, "batch_line_ok", id=v["id"], title=(v.get("title") or t(DEFAULT_LANG, "untitled"))[:80]))
         else:
-            lines.append(t(DEFAULT_LANG, "batch_line_err", id=v["id"], reason=_reason(v)))
+            lines.append(t(DEFAULT_LANG, "batch_line_err", id=v["id"], reason=Raw(short_reason(DEFAULT_LANG, v))))
     if r["dups"]:
         lines.append("\n" + t(DEFAULT_LANG, "batch_dups", ids=", ".join(f"#{i}" for i in r["dups"])))
     if r["unsupported"]:

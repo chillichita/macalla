@@ -439,7 +439,7 @@ def test_archive_pages_back_and_forth_and_opening_a_card_returns_to_the_same_pag
     first = bot.edits[-1]
     rows = labels(first["reply_markup"])
     assert "Показано 1–5 из 12" in first["text"]
-    assert [r[0].split(" ·")[0] for r in rows[1:-1]] == ["#1", "#2", "#3", "#4", "#5"] and rows[-1] == ["Ещё ▶"]
+    assert rows[1:] == [["#1", "#2", "#3", "#4", "#5"], ["Ещё ▶"]]
 
     press(api, bot, state, "pg", i=5)
     assert "Показано 6–10 из 12" in bot.edits[-1]["text"] and labels(bot.edits[-1]["reply_markup"])[-1] == ["◀ Раньше", "Ещё ▶"]

@@ -30,7 +30,7 @@ async def open_note(message: Message, bot, state: FSMContext, v: dict, screen: S
     await ui.remember_view(state, vid, chat, msg, "note")
     if ui.note_overflows(v):
         document = BufferedInputFile(v["user_note"].encode(), filename=f"note-{vid}.txt")
-        await message.answer_document(document, caption=t(DEFAULT_LANG, "note_caption", id=vid))
+        await message.answer_document(document, caption=t(DEFAULT_LANG, "note_caption", id=vid), reply_markup=ui.video_kb(vid))
 
 
 async def open_tags(message: Message, bot, state: FSMContext, v: dict, screen: Screen = None) -> None:

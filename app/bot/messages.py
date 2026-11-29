@@ -12,7 +12,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "/start — приветствие и что умеет бот\n"
             "/search — открыть поиск\n"
             "/search борщ — сразу искать «борщ»\n"
-            "/archive — все видео (то же: /list)\n"
+            "/archive — все видео\n"
             "/errors — видео, которые не обработались\n"
             "/help — этот список\n\n"
             "<b>Команды с номером видео</b> (номер виден на карточке: #30)\n"
@@ -46,17 +46,16 @@ MESSAGES: dict[str, dict[str, str]] = {
         "results_head_all": "Архив: {total}",
         "results_head_errors": "Ошибки: {total}",
         "results_no_errors": "Ошибок нет",
-        "result_pending": "обрабатывается",
-        "result_failed": "не обработано",
         "search_cancel": "Поиск отменён",
         "results_shown": "Показано {a}–{b} из {total}",
         "results_none": "Ничего не найдено. Попробуйте другое слово.",
         "results_empty_archive": "Пока пусто. Сначала пришлите ссылку на TikTok.",
-        "result_error": "❗ ошибка · ",
         "hint_note": "Откройте видео и нажмите «Заметка».",
         "hint_tag": "Откройте видео и нажмите «Теги».",
         "hint_delete": "Откройте видео и нажмите «Удалить».",
-        "hint_retry": "Откройте видео и нажмите «Повторить».",
+        "hint_retry": "Откройте видео. Кнопка «Повторить» есть там, где повтор возможен.",
+        "retry_refused": "❗ #{id} повторить нельзя",
+        "unknown_command": "❗ Такой команды нет. Все команды: /help",
         "searching": "⏳ Ищу…",
         "receiving": "⏳ Принимаю ссылку…",
         "accepted": "<b>Принято #{id}</b>\n⏳ Обрабатываю…\n<i>Скачиваю, распознаю речь, пишу резюме</i>",
@@ -117,6 +116,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "batch_progress": "<b>⏳ Пачка: {n} {word}</b>\nОбработано {k} из {n}\n{bar}",
         "batch_done": "<b>✅ Готово: сохранено {ok} из {n}</b>",
         "batch_errors": "❗ Ошибок: {n}",
+        "batch_all_dups": "<b>Все эти видео уже в архиве</b>",
+        "batch_nothing_new": "<b>Новых видео не добавлено</b>",
         "batch_line_ok": "#{id} {title}",
         "untitled": "без названия",
         "batch_line_err": "❗ #{id} не получилось: {reason}",
@@ -149,14 +150,21 @@ MESSAGES: dict[str, dict[str, str]] = {
         "btn_filter_all": "Все",
         "btn_filter_errors": "Ошибки",
         "btn_selected": "• {label}",
-        "result_label": "#{id} · {title}",
         "btn_prev": "◀ Раньше",
         "btn_next": "Ещё ▶",
         "btn_to_results": "◀ К результатам",
+        "btn_to_video": "◀ К видео #{id}",
+        "btn_open_video": "Открыть видео #{id}",
+        "btn_write_again": "Написать заново",
         "menu_start": "Главный экран",
         "menu_search": "Найти видео",
+        "menu_archive": "Все видео",
         "menu_errors": "Что не обработалось",
-        "menu_help": "Все команды",
+        "menu_note": "Заметка к видео",
+        "menu_tag": "Теги видео",
+        "menu_delete": "Удалить видео",
+        "menu_retry": "Повторить обработку",
+        "menu_help": "Как пользоваться",
         "cmd_text_ignored": "❗ Текст после номера не сохранён. Добавьте его кнопками ниже.",
         "cmd_not_ready": "❗ Видео #{id} ещё не обработано",
         "cmd_not_ready_error": "❗ Видео #{id} не обработано: сначала повторите обработку",
@@ -283,6 +291,12 @@ def error_line(lang: str | None, v: dict) -> str:
     if code not in NO_RETRY:
         text += " " + t(lang, f"card_advice_{code}" if can_retry(v) else "card_no_retries")
     return t(lang, "card_error", text=Raw(text))
+
+
+def short_reason(lang: str | None, v: dict) -> str:
+    """Name the failure in a few words, for a line of a list."""
+    code = v.get("error_reason") if v.get("error_reason") in ERR_CODES else "unknown"
+    return t(lang, f"card_err_{code}")
 
 
 # Cut fields before escaping, so that a cut never lands inside an HTML entity.

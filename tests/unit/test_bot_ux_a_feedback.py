@@ -237,7 +237,7 @@ def test_batch_summary_lines_carry_their_icons(expected):
 def test_list_marks_a_failed_video_with_the_error_icon():
     w = World(video(status="error", error_reason="llm_error"))
 
-    new = w.command("list")
+    new = w.command("archive")
 
     text = plain(new[-1].text)
     assert "❗" in text and "❌" not in text and "✕" not in text
@@ -248,7 +248,7 @@ def test_search_results_mark_a_failed_video_with_icon_and_word():
 
     new = w.command("search", "борщ")
 
-    assert "❗ ошибка · Борщ" in plain(new[-1].text)
+    assert "❗ не удалось составить резюме · Борщ" in plain(new[-1].text)
 
 
 def test_search_command_shows_the_searching_message_first():

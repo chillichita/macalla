@@ -85,7 +85,7 @@ async def start_input(message: Message, bot, state: FSMContext, kind: str, vid: 
     wait = t(DEFAULT_LANG, "mode_wait", n=minutes, word=plural(minutes, t(DEFAULT_LANG, "plural_minute")))
     # A double tap runs two of these at once, and the second must close the first one's prompt.
     async with user_lock(state, "prompt"):
-        sent = await message.answer(f"{_prompt_head(kind, vid, ask)}\n{wait}", reply_markup=ui.cancel_kb(vid, kind))
+        sent = await message.answer(f"{_prompt_head(kind, vid, ask)}\n{wait}", reply_markup=ui.cancel_kb(vid, ask))
         await cancel_input(bot, state)
         await start_mode(bot, state, kind, vid, sent.chat.id, sent.message_id, ref=ref, ask=ask)
 
@@ -96,8 +96,13 @@ async def close_prompt(bot, m: dict, key: str | None = None) -> None:
     if m["kind"] == "search":
         await ui.edit_markup(bot, m["chat"], m["msg"], None)
         return
-    text = t(DEFAULT_LANG, key, id=m["vid"]) if key else _prompt_head(m["kind"], m["vid"], m.get("ask"))
-    await ui.try_edit(bot, m["chat"], m["msg"], text, None)
+    vid = m["vid"]
+    text = t(DEFAULT_LANG, key, id=vid) if key else _prompt_head(m["kind"], vid, m.get("ask"))
+    markup = None
+    if key:
+        expired = key.endswith("_timeout")
+        markup = ui.again_kb(vid, m.get("ask") or f"{m['kind']}_ask") if expired else ui.video_kb(vid)
+    await ui.try_edit(bot, m["chat"], m["msg"], text, markup)
 
 
 async def cancel_input(bot, state: FSMContext) -> None:
@@ -137,7 +142,7 @@ async def open_find(message: Message, state: FSMContext, bot) -> None:
     # Without the lock a second tap, or a note prompt opened meanwhile, would be left open with no mode.
     async with user_lock(state, "prompt"):
         await cancel_input(bot, state)
-        sent = await message.answer(ui.find_text(), reply_markup=ui.cancel_kb(kind="search"))
+        sent = await message.answer(ui.find_text(), reply_markup=ui.cancel_kb(0, "search"))
         await start_mode(bot, state, "search", 0, sent.chat.id, sent.message_id)
 
 
@@ -157,7 +162,7 @@ async def _resume(bot, state: FSMContext, m: dict) -> None:
         await close_prompt(bot, m)
         return
     await start_mode(bot, state, m["kind"], m["vid"], m["chat"], m["msg"], ref=m.get("ref"), ask=m.get("ask"))
-    await ui.edit_markup(bot, m["chat"], m["msg"], ui.cancel_kb(m["vid"], m["kind"]))
+    await ui.edit_markup(bot, m["chat"], m["msg"], ui.cancel_kb(m["vid"], m.get("ask") or f"{m['kind']}_ask"))
 
 
 class _Refused(Exception):
@@ -177,14 +182,14 @@ async def _write_note(api: ApiClient, store, tg: int, m: dict, text: str):
     v = await api.patch_note(tg, vid, note or None)
     ver = await remember_note(store, tg, vid, old)
     # A first note has nothing to return to.
-    return v, t(DEFAULT_LANG, "note_saved", id=vid), ui.restore_kb(vid, ver) if old else None
+    return v, t(DEFAULT_LANG, "note_saved", id=vid), ui.restore_kb(vid, ver if old else None)
 
 
 async def _write_tags(api: ApiClient, store, tg: int, m: dict, text: str):
     names = [x.strip() for x in text.split(",") if x.strip()]
     v = await api.patch_tags(tg, m["vid"], names, [])
     tags = Raw(", ".join(esc(x) for x in normalize_tags(names)))
-    return v, t(DEFAULT_LANG, "tags_added", id=m["vid"], tags=tags), None
+    return v, t(DEFAULT_LANG, "tags_added", id=m["vid"], tags=tags), ui.video_kb(m["vid"])
 
 
 _WRITE = {"note": _write_note, "tag": _write_tags}
@@ -236,7 +241,7 @@ async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext,
         await ui.report(message, bot, status, answer, markup)
         await _refresh(bot, state, m, v)
         return
-    await ui.report(message, bot, status, failure)
+    await ui.report(message, bot, status, failure, ui.video_kb(vid))
     await _resume(bot, state, m)
 
 
@@ -283,7 +288,7 @@ async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext,
         await close_prompt(bot, m)
         await ui.guard(message, open_results(message, api, state, bot, text.strip()[:200]))
     elif too_long:
-        await ui.try_answer(message, t(DEFAULT_LANG, "note_too_long"))
+        await ui.try_answer(message, t(DEFAULT_LANG, "note_too_long"), ui.video_kb(m["vid"]))
         await close_prompt(bot, m)
     else:
         await _save(message, api, bot, state, store, m, text)

@@ -39,7 +39,7 @@ class B(World):
         self.api = BApi(*videos, owner=uid)
 
     async def acommand(self, name, args=None):
-        if name not in ("archive", "list", "errors"):
+        if name not in ("archive", "errors"):
             return await super().acommand(name, args)
         from app.bot import commands, modes
 

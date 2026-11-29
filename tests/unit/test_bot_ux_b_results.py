@@ -9,7 +9,6 @@ from bot_support import ALLOWED, STRANGER, api_error
 from unit.test_bot_api_client import _run as call_client
 from unit.test_bot_ux_a_base import (
     OTHER,
-    VID,
     lines,
     patch_settings,
     plain,
@@ -30,7 +29,7 @@ from unit.test_bot_ux_b_base import (
 EMPTY_ARCHIVE = "Пока пусто. Сначала пришлите ссылку на TikTok."
 NOTHING_FOUND = "Ничего не найдено. Попробуйте другое слово."
 NO_ERRORS = "Ошибок нет"
-RETRY_HINT = "Откройте видео и нажмите «Повторить»."
+RETRY_HINT = "Откройте видео. Кнопка «Повторить» есть там, где повтор возможен."
 
 
 @pytest.fixture(autouse=True)
@@ -40,65 +39,6 @@ def _settings(monkeypatch):
 
 def item_rows(w: B, on) -> list[list[str]]:
     return [row for row in w.rows(on) if row[0].startswith("#")]
-
-
-@pytest.mark.parametrize("name,args", [("archive", None), ("search", "видео")])
-def test_results_show_one_video_per_row_with_number_and_title(name, args):
-    w = B(*numbered(3))
-
-    m = w.show(name, args)
-
-    assert item_rows(w, m.id) == [["#1 · видео 1"], ["#2 · видео 2"], ["#3 · видео 3"]]
-
-
-def test_result_button_opens_that_video_in_the_same_message():
-    w = B(*numbered(3))
-    m = w.show("archive")
-
-    result = w.tap(m.id, "#2 · видео 2")
-
-    assert result.new == [] and "#2" in w.text(m.id) and "Удалить" in w.labels(m.id)
-    assert w.api.names("get_video") == [("get_video", ALLOWED, 2)]
-
-
-@pytest.mark.parametrize(
-    "status,word",
-    [("pending", "обрабатывается"), ("processing", "обрабатывается"), ("error", "не обработано"), ("done", "без названия")],
-)
-def test_result_button_without_a_title_names_the_status(status, word):
-    w = B(video(title=None, status=status, error_reason="llm_error" if status == "error" else None))
-
-    m = w.show("archive")
-
-    assert item_rows(w, m.id) == [[f"#4 · {word}"]]
-
-
-def test_result_button_of_exactly_40_characters_is_not_cut():
-    title = "а" * 35
-    w = B(video(title=title))
-
-    m = w.show("archive")
-
-    assert item_rows(w, m.id) == [[f"#4 · {title}"]]
-
-
-@pytest.mark.parametrize("vid,length", [(4, 36), (4, 500), (123456789, 100)])
-def test_result_button_longer_than_40_characters_is_cut_with_an_ellipsis(vid, length):
-    w = B(video(vid, title="а" * length))
-
-    m = w.show("archive")
-
-    ((label,),) = item_rows(w, m.id)
-    assert len(label) <= 40 and label.endswith("…")
-    assert label.startswith(f"#{vid} · " + "а" * 20)
-
-
-def test_result_button_title_is_not_html_escaped():
-    w = B(video(title="Tom & <Jerry>"))
-
-    m = w.show("archive")
-
-    assert item_rows(w, m.id) == [["#4 · Tom & <Jerry>"]]
 
 
 def test_paging_row_follows_the_videos_and_changes_with_the_page():
@@ -112,7 +52,7 @@ def test_paging_row_follows_the_videos_and_changes_with_the_page():
     seen.append(w.rows(m.id)[-1])
 
     assert seen == [[NEXT], [PREV, NEXT], [PREV]]
-    assert item_rows(w, m.id) == [["#11 · видео 11"], ["#12 · видео 12"]]
+    assert item_rows(w, m.id) == [["#11", "#12"]]
 
 
 def test_one_full_page_has_no_paging_row():
@@ -120,7 +60,7 @@ def test_one_full_page_has_no_paging_row():
 
     m = w.show("archive")
 
-    assert w.rows(m.id) == [ALL, *[[f"#{i} · видео {i}"] for i in range(1, 6)]]
+    assert w.rows(m.id) == [ALL, [f"#{i}" for i in range(1, 6)]]
 
 
 def test_archive_has_the_filter_row_first_and_its_own_header():
@@ -138,7 +78,7 @@ def test_search_results_have_no_filter_row():
 
     m = w.show("search", "видео")
 
-    assert w.rows(m.id) == [["#1 · видео 1"], ["#2 · видео 2"]]
+    assert w.rows(m.id) == [["#1", "#2"]]
 
 
 def test_errors_filter_lists_only_failed_videos_with_its_header():
@@ -228,7 +168,7 @@ def test_empty_errors_screen_leads_back_to_all_videos():
     w.tap(m.id, "Все")
 
     assert empty == (NO_ERRORS, [ERRORS])
-    assert w.rows(m.id) == [ALL, ["#4 · Борщ"]]
+    assert w.rows(m.id) == [ALL, ["#4"]]
 
 
 def test_errors_command_shows_the_searching_message_then_the_errors_list_without_a_hint():
@@ -266,7 +206,7 @@ def test_errors_command_from_a_foreign_user_or_group_is_silent(who):
 
 
 @pytest.mark.parametrize("err", [api_error("api_unavailable", 0), api_error("internal_error", 500)], ids=["down", "500"])
-@pytest.mark.parametrize("name", ["errors", "archive", "list"])
+@pytest.mark.parametrize("name", ["errors", "archive"])
 def test_list_command_during_a_server_failure_says_the_service_is_unavailable(name, err):
     w = B(failed())
     w.api.errors["list_videos"] = err
@@ -297,7 +237,7 @@ def test_retry_without_a_number_opens_the_errors_list_with_the_hint(args):
 
     shown = lines(w.chat.msgs[m.id].text)
     assert shown[0] == RETRY_HINT and "Ошибки: 1" in shown
-    assert w.rows(m.id) == [ERRORS, ["#2 · Борщ"]]
+    assert w.rows(m.id) == [ERRORS, ["#2"]]
     assert w.api.listed == [(ALLOWED, 0, "error")] and w.api.names("retry_video") == []
 
 
@@ -321,16 +261,6 @@ def test_command_without_a_number_opens_all_videos_with_its_hint(name, label):
     shown = lines(w.chat.msgs[m.id].text)
     assert shown[0] == f"Откройте видео и нажмите «{label}»." and "Архив: 2" in shown
     assert w.rows(m.id)[0] == ALL and w.api.listed == [(ALLOWED, 0, None)]
-
-
-def test_list_command_shows_the_same_screen_as_archive():
-    archive, listed = B(video(VID), failed(5)), B(video(VID), failed(5))
-
-    a = archive.show("archive")
-    b = listed.show("list")
-
-    assert listed.chat.msgs[b.id].text == archive.chat.msgs[a.id].text
-    assert listed.rows(b.id) == archive.rows(a.id) and listed.rows(b.id)[0] == ALL
 
 
 def api_query(**kw) -> dict:
@@ -370,7 +300,7 @@ def test_messages_call_every_video_a_video():
 
 
 def test_messages_have_no_unused_keys_from_the_old_screens():
-    gone = ("cmd_usage_search", "link_new", "menu_archive")
+    gone = ("cmd_usage_search", "link_new")
 
     assert [k for k in all_texts() if k in gone or k.startswith("how_")] == []
 

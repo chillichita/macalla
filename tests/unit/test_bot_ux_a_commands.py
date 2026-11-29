@@ -29,7 +29,7 @@ HEADERS = {
     "note": "Откройте видео и нажмите «Заметка».",
     "tag": "Откройте видео и нажмите «Теги».",
     "delete": "Откройте видео и нажмите «Удалить».",
-    "retry": "Откройте видео и нажмите «Повторить».",
+    "retry": "Откройте видео. Кнопка «Повторить» есть там, где повтор возможен.",
 }
 NUMBERED = list(HEADERS)
 WRITES = ["patch_note", "patch_tags", "delete_video", "retry_video"]
@@ -162,7 +162,7 @@ def test_command_without_a_valid_number_opens_the_archive_with_a_hint(name, args
 
     final = new[-1]
     assert lines(final.text)[0] == HEADERS[name] and "#4" in plain(final.text)
-    assert any(x.startswith("#4 ·") for r in rows(final.markup) for x in r)
+    assert any("#4" in r for r in rows(final.markup))
     assert writes(w) == [] and w.api.names("get_video") == [] and w.mode() is None
     assert w.api.names("list_videos") == [("list_videos", ALLOWED)]
 
@@ -323,7 +323,7 @@ def test_numbered_command_from_a_foreign_user_or_group_is_silent(name, args, who
 @pytest.mark.parametrize(
     "name,args,method",
     [("note", "4", "get_video"), ("tag", "4", "get_video"), ("delete", "4", "get_video"),
-     ("retry", "4", "retry_video"), ("retry", "4", "get_video"), ("list", None, "list_videos"),
+     ("retry", "4", "retry_video"), ("retry", "4", "get_video"), ("archive", None, "list_videos"),
      ("archive", None, "list_videos"), ("search", "борщ", "search"), ("note", None, "list_videos")],
 )
 @pytest.mark.parametrize("err", [api_error("api_unavailable", 0), api_error("internal_error", 500)], ids=["down", "500"])
@@ -357,7 +357,7 @@ def test_button_during_a_server_failure_toasts_the_same_text(code, method):
      (api_error("rate_limited", 429, retry_after=7), "❗ Лимит запросов. Подождите 7 с")],
     ids=["unknown", "rate_limit"],
 )
-@pytest.mark.parametrize("name,args,method", [("tag", "4", "get_video"), ("list", None, "list_videos")])
+@pytest.mark.parametrize("name,args,method", [("tag", "4", "get_video"), ("archive", None, "list_videos")])
 def test_command_with_another_error_keeps_its_text_with_the_icon(name, args, method, err, expected):
     w = World(video())
     w.api.errors[method] = err

@@ -25,6 +25,7 @@ from unit.test_bot_ux_a_base import (
 SCREEN_ROWS = [["Дописать", "Заменить"], ["Стереть", "◀ Готово"]]
 EMPTY_ROWS = [["Добавить", "◀ Готово"]]
 RESTORE = "Вернуть прежнюю"
+TO_VIDEO = ["◀ К видео #4"]
 RESTORED = "✅ Прежняя заметка возвращена для #4"
 GONE = "❗ Прежняя заметка уже недоступна"
 CHANGE_FAILED = "❗ Не удалось изменить заметку для #4. Попробуйте ещё раз через пару минут."
@@ -216,7 +217,7 @@ def test_erase_clears_the_note_and_offers_to_return_it():
 
     (m,) = result.new
     assert m.sent == "⏳ Стираю заметку…" and plain(m.text) == "🗑 Заметка к #4 стёрта"
-    assert w.rows(m.id) == [[RESTORE]]
+    assert w.rows(m.id) == [[RESTORE], TO_VIDEO]
     assert w.api.names("patch_note") == [("patch_note", ALLOWED, VID, None)]
 
 
@@ -288,7 +289,7 @@ def test_return_restores_the_previous_note_in_the_same_message(action):
     result = w.tap(m.id, RESTORE)
 
     assert result.new == [] and note(w) == "старая"
-    assert w.text(m.id) == RESTORED and w.rows(m.id) == [[RESTORE]]
+    assert w.text(m.id) == RESTORED and w.rows(m.id) == [[RESTORE], TO_VIDEO]
 
 
 def test_return_pressed_again_swaps_the_notes_back():
@@ -298,7 +299,7 @@ def test_return_pressed_again_swaps_the_notes_back():
 
     w.tap(m.id, RESTORE)
 
-    assert note(w) == "новая" and w.rows(m.id) == [[RESTORE]]
+    assert note(w) == "новая" and w.rows(m.id) == [[RESTORE], TO_VIDEO]
 
 
 def test_return_after_erase_can_go_back_to_no_note():
@@ -386,7 +387,7 @@ def test_return_tapped_twice_at_once_keeps_both_notes():
     run(go())
 
     assert note(w) == "старая" and w.store.prev[(ALLOWED, VID)]["note"] == "новая"
-    assert w.rows(m.id) == [[RESTORE]]
+    assert w.rows(m.id) == [[RESTORE], TO_VIDEO]
 
 
 def test_return_button_is_refused_after_a_note_was_added_over_an_erased_one():

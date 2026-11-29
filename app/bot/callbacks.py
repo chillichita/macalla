@@ -23,10 +23,10 @@ from app.bot.messages import (
 log = logging.getLogger("macalla.bot")
 router = Router()
 
-# The video text is read while a note is being typed, and the prompt's own Cancel ends the input itself.
-KEEP_INPUT = {"tv", "cx"}
+# The video text and the card are read while a note is being typed, and the prompt's own Cancel ends the input itself.
+KEEP_INPUT = {"tv", "kv", "cx"}
 # After any other button the message no longer shows the note screen or the card that a note change would redraw.
-NOTE_ACTIONS = {"nt", "na", "nw", "ne", "nd", "nu", "tv"}
+NOTE_ACTIONS = {"nt", "na", "nw", "ne", "nd", "nu", "tv", "kv"}
 
 
 class Ctx:
@@ -92,9 +92,10 @@ async def a_text(c: Ctx) -> None:
         return
     caption = t(DEFAULT_LANG, "transcript_caption", id=vid)
     if tg_len(caption) + 1 + tg_len(transcript) <= CARD_MAX:
-        await c.cq.message.answer(t(DEFAULT_LANG, "transcript", id=vid, text=transcript))
+        await c.cq.message.answer(t(DEFAULT_LANG, "transcript", id=vid, text=transcript), reply_markup=ui.video_kb(vid))
     else:
-        await c.cq.message.answer_document(BufferedInputFile(transcript.encode(), filename=f"video-{vid}.txt"), caption=caption)
+        document = BufferedInputFile(transcript.encode(), filename=f"video-{vid}.txt")
+        await c.cq.message.answer_document(document, caption=caption, reply_markup=ui.video_kb(vid))
 
 
 async def a_tags(c: Ctx) -> None:
@@ -143,7 +144,8 @@ async def _back_to_card(c: Ctx, v: dict) -> None:
 
 
 async def a_tags_done(c: Ctx) -> None:
-    await c.state.update_data(tags=None)
+    screens = (await c.state.get_data()).get("tag_screens") or {}
+    await c.state.update_data(tags=None, tag_screens={k: x for k, x in screens.items() if x != [c.chat, c.msg]})
     v = await c.video()
     if v:
         await _back_to_card(c, v)
@@ -161,7 +163,28 @@ async def a_input(c: Ctx, kind: str, ask: str) -> None:
         return
     if kind == "note":
         await ui.remember_view(c.state, v["id"], c.chat, c.msg, "note")
+    else:
+        # An input started over from the expiry notice must still find the tags screen it came from.
+        screens = {**((await c.state.get_data()).get("tag_screens") or {}), str(v["id"]): [c.chat, c.msg]}
+        await c.state.update_data(tag_screens=dict(list(screens.items())[-ui.MAX_VIEWS:]))
     await modes.start_input(c.cq.message, c.bot, c.state, kind, v["id"], ask, c.screen)
+
+
+async def a_write_again(c: Ctx) -> None:
+    ask = ui.ASKS[c.cb.i]
+    v = await c.done_video()
+    if not v:
+        return
+    # A first note may have been written meanwhile, and asking for one again would overwrite it.
+    if ask == "note_ask":
+        await actions.open_note(c.cq.message, c.bot, c.state, v)
+        return
+    kind = "tag" if ask == "tag_ask" else "note"
+    screen = ((await c.state.get_data()).get("tag_screens") or {}).get(str(v["id"])) if kind == "tag" else None
+    if screen:
+        # Another video's tags screen may have been opened since, and only the current one is redrawn.
+        await c.state.update_data(tags={"vid": v["id"], "names": ui.tag_names(v)})
+    await modes.start_input(c.cq.message, c.bot, c.state, kind, v["id"], ask, screen)
 
 
 async def a_note_done(c: Ctx) -> None:
@@ -186,7 +209,7 @@ async def _erase(c: Ctx) -> None:
             v = await c.api.patch_note(c.tg, vid, None)
         except Exception as e:
             log.warning("note erase failed: %s", type(e).__name__)
-            await ui.report(c.cq.message, c.bot, status, t(DEFAULT_LANG, "note_change_failed", id=vid))
+            await ui.report(c.cq.message, c.bot, status, t(DEFAULT_LANG, "note_change_failed", id=vid), ui.video_kb(vid))
             return
         ver = await modes.remember_note(c.store, c.tg, vid, old)
         await ui.report(c.cq.message, c.bot, status, t(DEFAULT_LANG, "note_erased", id=vid), ui.restore_kb(vid, ver))
@@ -207,7 +230,7 @@ async def _restore(c: Ctx) -> None:
     prev = await c.store.get_prev_note(c.tg, c.cb.v)
     if not prev or prev["ver"] != c.cb.i:
         await c.ack(t(DEFAULT_LANG, "note_prev_gone"))
-        await ui.edit_markup(c.bot, c.chat, c.msg, None)
+        await ui.edit_markup(c.bot, c.chat, c.msg, ui.video_kb(c.cb.v))
         return
     v = await c.video()
     if not v:
@@ -225,7 +248,8 @@ async def _restore(c: Ctx) -> None:
 
 
 async def a_cancel(c: Ctx) -> None:
-    kind = ui.INPUT_KINDS[c.cb.i]
+    ask = ui.CANCELS[c.cb.i]
+    kind = ask.split("_")[0]
     m = await modes.get_mode(c.state)
     outcome = "dead"
     if m and m["kind"] == kind and m["msg"] == c.msg:
@@ -235,8 +259,12 @@ async def a_cancel(c: Ctx) -> None:
     # A search has nothing that could be lost, so a late Cancel reads like a timely one.
     if kind == "search":
         outcome = "cancel"
+    if kind == "search":
+        markup = None
+    else:
+        markup = ui.video_kb(c.cb.v) if outcome == "cancel" else ui.again_kb(c.cb.v, ask)
     # Edit in every case: a prompt whose mode is long gone must close too.
-    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, f"{kind}_{outcome}"), None)
+    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, f"{kind}_{outcome}"), markup)
 
 
 async def a_delete_preview(c: Ctx) -> None:
@@ -309,8 +337,8 @@ async def a_open(c: Ctx) -> None:
         await ui.show_card(c.bot, c.chat, c.msg, v, back=True)
 
 
-async def a_batch_open(c: Ctx) -> None:
-    # The batch summary must stay as it is, so even a deleted video only gets a toast.
+async def a_send_card(c: Ctx) -> None:
+    # The pressed message must stay as it is, so even a deleted video only gets a toast.
     try:
         v = await c.api.get_video(c.tg, c.cb.v)
     except BotApiError as e:
@@ -335,7 +363,7 @@ _ACTIONS = {
     "nt": a_note, "na": lambda c: a_input(c, "note", "note_append"), "nw": lambda c: a_input(c, "note", "note_replace"),
     "ne": a_erase, "nd": a_note_done, "nu": a_restore, "cx": a_cancel,
     "dl": a_delete_preview, "dn": a_delete_cancel, "dy": a_delete, "rt": a_retry,
-    "pg": a_page, "fl": a_filter, "ar": a_archive, "op": a_open, "bo": a_batch_open, "bk": a_back,
+    "pg": a_page, "fl": a_filter, "ar": a_archive, "op": a_open, "bo": a_send_card, "kv": a_send_card, "ag": a_write_again, "bk": a_back,
 }
 
 

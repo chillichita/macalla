@@ -33,7 +33,7 @@ HELP = "\n".join([
     "/start — приветствие и что умеет бот",
     "/search — открыть поиск",
     "/search борщ — сразу искать «борщ»",
-    "/archive — все видео (то же: /list)",
+    "/archive — все видео",
     "/errors — видео, которые не обработались",
     "/help — этот список",
     "",
@@ -186,7 +186,7 @@ def message_id_of(calls, method) -> int:
     return 500 + calls.index(method) + 1
 
 
-@pytest.mark.parametrize("text,command", [("Архив", False), ("/archive", True), ("/list", True)])
+@pytest.mark.parametrize("text,command", [("Архив", False), ("/archive", True)])
 def test_archive_button_and_commands_open_the_archive(text, command):
     dp, bot, api, calls = dispatcher()
 
@@ -416,7 +416,11 @@ def test_old_home_button_is_only_acknowledged(code):
     assert w.mode() is None
 
 
-MENU = [("start", "Главный экран"), ("search", "Найти видео"), ("errors", "Что не обработалось"), ("help", "Все команды")]
+MENU = [
+    ("start", "Главный экран"), ("search", "Найти видео"), ("archive", "Все видео"), ("errors", "Что не обработалось"),
+    ("note", "Заметка к видео"), ("tag", "Теги видео"), ("delete", "Удалить видео"), ("retry", "Повторить обработку"),
+    ("help", "Как пользоваться"),
+]
 
 
 def menu_of(set_my_commands: AsyncMock) -> list[tuple[str, str]]:
@@ -425,7 +429,7 @@ def menu_of(set_my_commands: AsyncMock) -> list[tuple[str, str]]:
     return [(c.command, c.description) for c in commands]
 
 
-def test_set_menu_registers_the_four_commands_once():
+def test_set_menu_registers_every_command_once():
     from app.bot import main
 
     bot = SimpleNamespace(set_my_commands=AsyncMock())

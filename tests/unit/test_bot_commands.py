@@ -141,8 +141,7 @@ def test_search_reply_has_ids_and_shown_counter_and_result_buttons():
     assert "#1" in text and "#2" in text
     assert "Показано 1–2 из 12" in text
     kb = msg.fake_bot.edit_message_text.await_args.kwargs["reply_markup"]
-    assert [row[0].text.split(" ·")[0] for row in kb.inline_keyboard[:2]] == ["#1", "#2"]
-    assert [b.text for b in kb.inline_keyboard[2]] == ["Ещё ▶"]
+    assert [[b.text for b in row] for row in kb.inline_keyboard] == [["#1", "#2"], ["Ещё ▶"]]
 
 
 @pytest.mark.parametrize("args", [None, "", "   "])
@@ -239,7 +238,7 @@ def test_help_lists_all_commands():
 
     text = t("ru", "help")
 
-    for cmd in ("/search", "/archive", "/list", "/tag", "/note", "/delete", "/retry"):
+    for cmd in ("/search", "/archive", "/errors", "/tag", "/note", "/delete", "/retry"):
         assert cmd in text
 
 
