@@ -114,7 +114,7 @@ def test_note_flow_text_goes_to_the_note_not_to_link_intake():
     feed(dp, bot, button("m:nt:4:0"), msg("моя заметка", mid=3))
 
     api.patch_note.assert_awaited_once_with(ALLOWED, 4, "моя заметка")
-    assert "Заметка сохранена для #4" in sent_texts(calls)
+    assert any(isinstance(c, EditMessageText) and c.text == "✅ Заметка сохранена для #4" for c in calls)
     assert api.post_link.await_count == 0
 
 
@@ -124,7 +124,7 @@ def test_without_a_mode_plain_text_gets_the_hint_and_a_link_is_posted():
     feed(dp, bot, msg("привет", mid=1), msg("https://vm.tiktok.com/abc/", mid=2))
 
     api.post_link.assert_awaited_once()
-    assert "Принято #9" in sent_texts(calls)[-1]
+    assert any(isinstance(c, EditMessageText) and "Принято #9" in c.text for c in calls)
 
 
 def test_link_only_message_in_note_mode_cancels_it_and_is_taken_as_a_new_video():
@@ -144,3 +144,13 @@ def test_command_in_a_mode_cancels_it_and_still_runs():
     assert any("Macalla" in (t or "") for t in sent_texts(calls))
     assert api.patch_note.await_count == 0
     assert any(isinstance(c, EditMessageText) and c.text == "Заметка не сохранена: отменено." for c in calls)
+
+
+def test_numbered_command_gets_its_dependencies_and_opens_the_screen():
+    dp, bot, api, calls = setup()
+
+    feed(dp, bot, msg("/tag 4", command=True))
+
+    (m,) = [c for c in calls if isinstance(c, SendMessage)]
+    assert "Теги #4" in m.text
+    api.get_video.assert_awaited_once_with(ALLOWED, 4)

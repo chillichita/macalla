@@ -17,16 +17,25 @@ def _allowed(monkeypatch):
     monkeypatch.setattr(settings, "allowed_user_ids", [ALLOWED])
     # These tests cover the per-link path; test_bot_ux covers batches.
     monkeypatch.setattr(settings, "bot_batch_threshold", 100)
+    monkeypatch.setattr(settings, "bot_edit_interval", 0)
 
 
 def make_message(text="", *, user_id=ALLOWED, chat_type="private", entities=None):
+    # shown holds each answer as the user sees it, after any later edit.
+    shown = []
+
+    async def answer(text, **kw):
+        shown.append(text)
+        return SimpleNamespace(chat=SimpleNamespace(id=user_id), message_id=len(shown) - 1)
+
     return SimpleNamespace(
         text=text,
         entities=entities,
         from_user=SimpleNamespace(id=user_id),
         chat=SimpleNamespace(type=chat_type, id=user_id),
-        answer=AsyncMock(),
+        answer=AsyncMock(side_effect=answer),
         reply=AsyncMock(),
+        shown=shown,
     )
 
 
@@ -63,12 +72,14 @@ def api_error(code, status=422, retry_after=None):
 def run_text(message, api):
     from app.bot.handlers import on_text
 
-    asyncio.run(on_text(message, api, SimpleNamespace(), FakeStore()))
+    async def edit_message_text(**kw):
+        message.shown[kw["message_id"]] = kw["text"]
+
+    asyncio.run(on_text(message, api, SimpleNamespace(edit_message_text=edit_message_text), FakeStore()))
 
 
 def sent(message) -> list[str]:
-    calls = message.answer.await_args_list + message.reply.await_args_list
-    return [(c.args[0] if c.args else c.kwargs.get("text", "")) for c in calls]
+    return message.shown + [(c.args[0] if c.args else c.kwargs.get("text", "")) for c in message.reply.await_args_list]
 
 
 def assert_silent(message, api):

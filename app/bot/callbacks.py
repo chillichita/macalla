@@ -1,18 +1,32 @@
 import logging
+import time
 
 from aiogram import Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery
+from aiogram.types import BufferedInputFile, CallbackQuery
 
-from app.bot import modes, ui
+from app.bot import actions, modes, ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import MAX_LINKS
-from app.bot.messages import DEFAULT_LANG, t
-from app.config import settings
+from app.bot.messages import (
+    CARD_MAX,
+    DEFAULT_LANG,
+    NO_RETRY,
+    Raw,
+    can_retry,
+    error_line,
+    t,
+    tg_len,
+)
 
 log = logging.getLogger("macalla.bot")
 router = Router()
+
+# The video text is read while a note is being typed, and the prompt's own Cancel ends the input itself.
+KEEP_INPUT = {"tv", "cx"}
+# After any other button the message no longer shows the note screen or the card that a note change would redraw.
+NOTE_ACTIONS = {"nt", "na", "nw", "ne", "nd", "nu", "tv"}
 
 
 async def total_records(api: ApiClient, tg: int) -> int:
@@ -24,6 +38,7 @@ class Ctx:
         self.cq, self.cb, self.api, self.bot, self.state, self.store = cq, cb, api, bot, state, store
         self.tg = cq.from_user.id
         self.chat, self.msg = cq.message.chat.id, cq.message.message_id
+        self.screen = (self.chat, self.msg)
         self.answered = False
 
     async def ack(self, text: str | None = None) -> None:
@@ -50,84 +65,187 @@ class Ctx:
             await ui.edit(self.bot, self.chat, self.msg, t(DEFAULT_LANG, "gone", id=self.cb.v), None)
             return None
 
+    async def done_video(self) -> dict | None:
+        """Like video(), but also None, with a toast, while notes and tags cannot be changed."""
+        v = await self.video()
+        if v and (problem := ui.not_ready(v)):
+            await self.ack(problem)
+            return None
+        return v
 
-async def a_more(c: Ctx, expanded: bool) -> None:
+
+async def a_redraw(c: Ctx) -> None:
     v = await c.video()
     if v:
-        await ui.edit_markup(c.bot, c.chat, c.msg, ui.card_kb(v, expanded=expanded, back=c.has_back()))
+        await ui.show_card(c.bot, c.chat, c.msg, v, back=c.has_back())
+
+
+async def a_text(c: Ctx) -> None:
+    v = await c.video()
+    if not v:
+        return
+    transcript, vid = v.get("transcript"), v["id"]
+    if not transcript:
+        await c.ack(t(DEFAULT_LANG, "toast_no_text", id=vid))
+        return
+    caption = t(DEFAULT_LANG, "transcript_caption", id=vid)
+    if tg_len(caption) + 1 + tg_len(transcript) <= CARD_MAX:
+        await c.cq.message.answer(t(DEFAULT_LANG, "transcript", id=vid, text=transcript))
+    else:
+        await c.cq.message.answer_document(BufferedInputFile(transcript.encode(), filename=f"video-{vid}.txt"), caption=caption)
 
 
 async def a_tags(c: Ctx) -> None:
-    v = await c.video()
+    v = await c.done_video()
+    if v:
+        await actions.open_tags(c.cq.message, c.bot, c.state, v, c.screen)
+
+
+async def a_tags_remove(c: Ctx) -> None:
+    v = await c.done_video()
     if not v:
         return
     names = ui.tag_names(v)
-    await c.state.update_data(tags={"vid": v["id"], "names": names})
-    await ui.edit(c.bot, c.chat, c.msg, ui.tags_text(v["id"], names), ui.tags_kb(v["id"], names, set(names)))
+    # The message id ties the button indexes to this keyboard: another screen may have fixed a different list.
+    await c.state.update_data(tags={"vid": v["id"], "names": names, "msg": c.msg})
+    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, "tags_remove", id=v["id"]), ui.remove_kb(v["id"], names, set(names)))
 
 
-async def a_toggle(c: Ctx) -> None:
+async def a_tag(c: Ctx, remove: bool) -> None:
     data = (await c.state.get_data()).get("tags")
-    if not data or data["vid"] != c.cb.v or c.cb.i >= len(data["names"]):
-        # The state is lost after a restart or for an old message, so rebuild the screen.
+    if not data or data["vid"] != c.cb.v or data.get("msg") != c.msg or c.cb.i >= len(data["names"]):
+        # The state is lost after a restart or belongs to another message, so rebuild the screen.
         await a_tags(c)
         return
-    v = await c.video()
+    v = await c.done_video()
     if not v:
         return
-    name, active = data["names"][c.cb.i], set(ui.tag_names(v))
+    name = data["names"][c.cb.i]
     try:
-        v2 = await (c.api.patch_tags(c.tg, v["id"], [], [name]) if name in active else c.api.patch_tags(c.tg, v["id"], [name], []))
+        v2 = await c.api.patch_tags(c.tg, v["id"], [] if remove else [name], [name] if remove else [])
     except BotApiError as e:
         if e.code != "invalid_tags":
             raise
         await c.ack(t(DEFAULT_LANG, "toast_tag_limit"))
         return
-    await c.ack(t(DEFAULT_LANG, "toast_tag_removed" if name in active else "toast_tag_restored", tag=name))
-    await ui.edit(c.bot, c.chat, c.msg, ui.tags_text(v["id"], data["names"]), ui.tags_kb(v["id"], data["names"], set(ui.tag_names(v2))))
+    # A toast is plain text, so the name must not be escaped.
+    await c.ack(t(DEFAULT_LANG, "toast_tag_removed" if remove else "toast_tag_restored", tag=Raw(name)))
+    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, "tags_remove", id=v["id"]),
+                  ui.remove_kb(v["id"], data["names"], set(ui.tag_names(v2)), c.cb.i if remove else None))
+
+
+async def _back_to_card(c: Ctx, v: dict, *, back: bool = False) -> None:
+    await ui.show_card(c.bot, c.chat, c.msg, v, back=back)
+    # A note returned later must still update this card.
+    await ui.remember_view(c.state, v["id"], c.chat, c.msg, "card")
 
 
 async def a_tags_done(c: Ctx) -> None:
     await c.state.update_data(tags=None)
-    m = await modes.get_mode(c.state)
-    if m and m["kind"] == "tag" and m["vid"] == c.cb.v:
-        await modes.end_mode(c.state)
-        await modes.close_prompt(c.bot, m, "tag_cancel")
+    v = await c.video()
+    if v:
+        await _back_to_card(c, v, back=c.has_back())
+
+
+async def a_note(c: Ctx) -> None:
+    v = await c.done_video()
+    if v:
+        await actions.open_note(c.cq.message, c.bot, c.state, v, c.screen)
+
+
+async def a_input(c: Ctx, kind: str, ask: str) -> None:
+    v = await c.done_video()
+    if not v:
+        return
+    if kind == "note":
+        await ui.remember_view(c.state, v["id"], c.chat, c.msg, "note")
+    await modes.start_input(c.cq.message, c.bot, c.state, kind, v["id"], ask, c.screen)
+
+
+async def a_note_done(c: Ctx) -> None:
     v = await c.video()
     if v:
         await ui.show_card(c.bot, c.chat, c.msg, v)
+        await ui.remember_view(c.state, v["id"], c.chat, c.msg, "card")
 
 
-async def a_prompt(c: Ctx, kind: str) -> None:
+async def a_erase(c: Ctx) -> None:
+    async with modes.user_lock(c.state, f"note:{c.cb.v}"):
+        await _erase(c)
+
+
+async def _erase(c: Ctx) -> None:
+    v = await c.done_video()
+    if not v:
+        return
+    vid, old = v["id"], v.get("user_note")
+    if old:
+        status = await ui.try_answer(c.cq.message, t(DEFAULT_LANG, "note_erasing"))
+        try:
+            v = await c.api.patch_note(c.tg, vid, None)
+        except Exception as e:
+            log.warning("note erase failed: %s", type(e).__name__)
+            await ui.report(c.cq.message, c.bot, status, t(DEFAULT_LANG, "note_change_failed", id=vid))
+            return
+        ver = await modes.remember_note(c.store, c.tg, vid, old)
+        await ui.report(c.cq.message, c.bot, status, t(DEFAULT_LANG, "note_erased", id=vid), ui.restore_kb(vid, ver))
+    await ui.try_edit(c.bot, c.chat, c.msg, ui.note_text(v), ui.note_kb(v))
+    await ui.remember_view(c.state, vid, c.chat, c.msg, "note")
+
+
+async def a_restore(c: Ctx) -> None:
+    tap = modes.user_lock(c.state, f"restore:{c.cb.v}")
+    # A second tap during a return would store the returned note as the previous one and lose the other.
+    if tap.locked():
+        return
+    async with tap, modes.user_lock(c.state, f"note:{c.cb.v}"):
+        await _restore(c)
+
+
+async def _restore(c: Ctx) -> None:
+    prev = await c.store.get_prev_note(c.tg, c.cb.v)
+    if not prev or prev["ver"] != c.cb.i:
+        await c.ack(t(DEFAULT_LANG, "note_prev_gone"))
+        await ui.edit_markup(c.bot, c.chat, c.msg, None)
+        return
     v = await c.video()
     if not v:
         return
-    key = "note_ask" if kind == "note" else "tag_ask"
-    seconds = getattr(settings, modes.TIMEOUT[kind])
-    sent = await c.cq.message.answer(t(DEFAULT_LANG, key, id=v["id"], s=seconds), reply_markup=ui.cancel_kb(v["id"], kind == "tag"))
-    await modes.start_mode(c.bot, c.state, kind, v["id"], sent.chat.id, sent.message_id, ref=(c.chat, c.msg))
+    vid = v["id"]
+    try:
+        v2 = await c.api.patch_note(c.tg, vid, prev["note"])
+    except BotApiError as e:
+        log.warning("note return failed: status=%s code=%s", e.status, e.code)
+        await c.ack(t(DEFAULT_LANG, "note_change_failed", id=vid))
+        return
+    ver = await modes.remember_note(c.store, c.tg, vid, v.get("user_note"))
+    await ui.report(c.cq.message, c.bot, c.cq.message, t(DEFAULT_LANG, "note_restored", id=vid), ui.restore_kb(vid, ver))
+    await ui.redraw_view(c.bot, c.state, v2)
 
 
 async def a_cancel(c: Ctx) -> None:
     kind = "tag" if c.cb.i else "note"
     m = await modes.get_mode(c.state)
+    outcome = "dead"
     if m and m["kind"] == kind and m["msg"] == c.msg:
         await modes.end_mode(c.state)
-    # Edit outside the condition: a prompt whose mode is long gone must close too.
-    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, f"{kind}_cancel"), None)
+        if time.time() <= m["deadline"]:
+            outcome = "cancel"
+    # Edit in every case: a prompt whose mode is long gone must close too.
+    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, f"{kind}_{outcome}"), None)
 
 
 async def a_delete_preview(c: Ctx) -> None:
     v = await c.video()
     if v:
-        await ui.edit(c.bot, c.chat, c.msg, ui.delete_text(v), ui.delete_kb(v["id"]))
+        await actions.open_delete(c.cq.message, c.bot, v, c.screen)
 
 
 async def a_delete_cancel(c: Ctx) -> None:
     v = await c.video()
     if v:
         await c.ack(t(DEFAULT_LANG, "toast_delete_cancel"))
-        await ui.show_card(c.bot, c.chat, c.msg, v, back=c.has_back())
+        await _back_to_card(c, v, back=c.has_back())
 
 
 async def a_delete(c: Ctx) -> None:
@@ -141,6 +259,14 @@ async def a_delete(c: Ctx) -> None:
 
 
 async def a_retry(c: Ctx) -> None:
+    v = await c.video()
+    if not v:
+        return
+    # The API accepts a retry of a video that is over the limits, so an old button is refused here.
+    if v.get("status") == "error" and not can_retry(v):
+        await c.ack(error_line(DEFAULT_LANG, v) if v.get("error_reason") in NO_RETRY else t(DEFAULT_LANG, "toast_retry_limit"))
+        await ui.show_card(c.bot, c.chat, c.msg, v, back=c.has_back())
+        return
     try:
         await c.api.retry_video(c.tg, c.cb.v)
     except BotApiError as e:
@@ -149,10 +275,8 @@ async def a_retry(c: Ctx) -> None:
             await c.video()
             return
         if e.code in ("retry_limit", "not_retryable"):
-            await c.ack(t(DEFAULT_LANG, "toast_retry_limit"))
-            v = await c.video()
-            if v:
-                await ui.edit_markup(c.bot, c.chat, c.msg, ui.card_kb(v))
+            await c.ack(ui.error_text(e, c.cb.v))
+            await a_redraw(c)
             return
         raise
     await c.ack(t(DEFAULT_LANG, "toast_retried"))
@@ -161,7 +285,6 @@ async def a_retry(c: Ctx) -> None:
 
 
 async def a_home(c: Ctx) -> None:
-    await modes.end_mode(c.state)
     await ui.edit(c.bot, c.chat, c.msg, ui.home_text(await total_records(c.api, c.tg)), ui.home_kb())
 
 
@@ -190,9 +313,13 @@ async def a_back(c: Ctx) -> None:
     await ui.show_results(c.bot, c.api, c.state, c.tg, c.chat, c.msg, s.get("q"), s.get("offset", 0))
 
 
+# "mo", "ls" and "tt" come from keyboards that are no longer sent; they redraw the current screen.
 _ACTIONS = {
-    "mo": lambda c: a_more(c, True), "ls": lambda c: a_more(c, False), "tg": a_tags, "tt": a_toggle, "td": a_tags_done,
-    "ta": lambda c: a_prompt(c, "tag"), "nt": lambda c: a_prompt(c, "note"), "cx": a_cancel,
+    "mo": a_redraw, "ls": a_redraw, "tv": a_text,
+    "tg": a_tags, "tt": a_tags, "tm": a_tags_remove, "tx": lambda c: a_tag(c, True), "tr": lambda c: a_tag(c, False),
+    "td": a_tags_done, "ta": lambda c: a_input(c, "tag", "tag_ask"),
+    "nt": a_note, "na": lambda c: a_input(c, "note", "note_append"), "nw": lambda c: a_input(c, "note", "note_replace"),
+    "ne": a_erase, "nd": a_note_done, "nu": a_restore, "cx": a_cancel,
     "dl": a_delete_preview, "dn": a_delete_cancel, "dy": a_delete, "rt": a_retry,
     "hm": a_home, "hp": a_how, "fd": a_find, "pg": a_page, "op": a_open, "bk": a_back,
 }
@@ -207,14 +334,18 @@ async def on_callback(cq: CallbackQuery, callback_data: ui.Cb, api: ApiClient, b
     c = Ctx(cq, callback_data, api, bot, state, store)
     handler = _ACTIONS.get(callback_data.a)
     try:
+        if callback_data.a not in KEEP_INPUT:
+            await modes.cancel_input(bot, state)
+        if callback_data.a not in NOTE_ACTIONS:
+            await ui.forget_view(state, c.chat, c.msg)
         if handler:
             await handler(c)
         # Answer after the work: a toast needs its result, and a failure must still show the error toast.
         await c.ack()
     except BotApiError as e:
         log.log(logging.ERROR if e.status in (400, 401, 403) else logging.WARNING, "callback failed: status=%s code=%s", e.status, e.code)
-        await c.ack(t(DEFAULT_LANG, "toast_error"))
+        await c.ack(ui.error_text(e, callback_data.v))
     # Answer even after a bug, otherwise the button keeps spinning.
     except Exception as e:
         log.error("callback crashed: %s", type(e).__name__)
-        await c.ack(t(DEFAULT_LANG, "toast_error"))
+        await c.ack(t(DEFAULT_LANG, "err_internal"))

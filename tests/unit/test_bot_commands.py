@@ -62,13 +62,13 @@ def api_error(code, status=422, retry_after=None):
 
 
 def run(name, message, api, args=None):
-    """Call commands.on_<name>, passing no command object to on_list."""
+    """Call commands.on_list or commands.on_search."""
     from app.bot import commands
 
     fn = getattr(commands, f"on_{name}")
     if name == "list":
         asyncio.run(fn(message, api))
-    elif name == "search":
+    else:
         from aiogram.fsm.context import FSMContext
         from aiogram.fsm.storage.base import StorageKey
         from aiogram.fsm.storage.memory import MemoryStorage
@@ -77,8 +77,6 @@ def run(name, message, api, args=None):
         message.fake_bot = bot
         message.answer = AsyncMock(return_value=SimpleNamespace(chat=SimpleNamespace(id=message.chat.id), message_id=9))
         asyncio.run(fn(message, SimpleNamespace(args=args), api, bot, FSMContext(MemoryStorage(), StorageKey(1, 1, 1))))
-    else:
-        asyncio.run(fn(message, SimpleNamespace(args=args), api))
 
 
 def sent(message) -> list[str]:
@@ -108,9 +106,7 @@ def listing(n, total=None, **over):
     return {"items": [make_video(i + 1, **over) for i in range(n)], "total": n if total is None else total}
 
 
-CALLS = [
-    ("search", "text"), ("list", None), ("tag", "5 +a"), ("note", "5 text"), ("delete", "5"), ("delete", "5 да"), ("retry", "5"),
-]
+CALLS = [("search", "text"), ("list", None)]
 
 
 @pytest.mark.parametrize("name,args", CALLS)
@@ -271,252 +267,6 @@ def test_list_text_none_fields_produce_no_none_text():
     assert "#1" in text and "#2" in text
 
 
-def test_parse_tag_args_plus_and_minus_tokens():
-    from app.bot.commands import parse_tag_args
-
-    assert parse_tag_args("+a -b") == (["a"], ["b"])
-
-
-def test_parse_tag_args_several_tokens_keep_order_per_list():
-    from app.bot.commands import parse_tag_args
-
-    assert parse_tag_args("-x +a +c -y") == (["a", "c"], ["x", "y"])
-
-
-@pytest.mark.parametrize("arg", ['+"machine learning" -"old tag"', "+“machine learning” -“old tag”", "+«machine learning» -«old tag»"])
-def test_parse_tag_args_quoted_multiword_names_with_any_quote_style(arg):
-    from app.bot.commands import parse_tag_args
-
-    assert parse_tag_args(arg) == (["machine learning"], ["old tag"])
-
-
-@pytest.mark.parametrize("arg", ["", "   ", "a", "+a b", "+", "-", '+""', '+"abc', "+«abc", "+“abc"])
-def test_parse_tag_args_invalid_returns_none(arg):
-    from app.bot.commands import parse_tag_args
-
-    assert parse_tag_args(arg) is None
-
-
-def test_tag_calls_patch_tags_with_parsed_lists():
-    msg, api = make_message(), make_api()
-
-    run("tag", msg, api, "5 +a -b")
-
-    api.patch_tags.assert_awaited_once_with(ALLOWED, 5, ["a"], ["b"])
-
-
-def test_tag_quoted_names_reach_the_api_unquoted():
-    msg, api = make_message(), make_api()
-
-    run("tag", msg, api, '5 +"machine learning" -“old tag”')
-
-    api.patch_tags.assert_awaited_once_with(ALLOWED, 5, ["machine learning"], ["old tag"])
-
-
-@pytest.mark.parametrize("args", [None, "", "5", "+a", "5 a", "5 +a b", '5 +"abc', "5 +", '5 +""', "abc +a"])
-def test_tag_invalid_input_gives_hint_without_api_call(args):
-    msg, api = make_message(), make_api()
-
-    run("tag", msg, api, args)
-
-    assert reply_text(msg)
-    assert_no_api_calls(api)
-
-
-def test_tag_reply_shows_resulting_tags_escaped():
-    api = make_api(patch_tags=AsyncMock(return_value=make_video(5, ai_tags=["x&y"], user_tags=["<i>z"])))
-    msg = make_message()
-
-    run("tag", msg, api, "5 +z")
-
-    text = reply_text(msg)
-    assert "x&amp;y" in text and "&lt;i&gt;z" in text and "&amp;amp;" not in text
-    assert_valid_html(text)
-
-
-def test_note_multiword_text_passed_whole_with_spaces_preserved():
-    msg, api = make_message(), make_api()
-
-    run("note", msg, api, "5 два  слова   и ещё")
-
-    api.patch_note.assert_awaited_once_with(ALLOWED, 5, "два  слова   и ещё")
-
-
-def test_note_single_dash_erases_note():
-    msg, api = make_message(), make_api()
-
-    run("note", msg, api, "5 -")
-
-    api.patch_note.assert_awaited_once_with(ALLOWED, 5, None)
-
-
-def test_note_dash_inside_text_is_not_erase():
-    msg, api = make_message(), make_api()
-
-    run("note", msg, api, "5 - дефис")
-
-    api.patch_note.assert_awaited_once_with(ALLOWED, 5, "- дефис")
-
-
-@pytest.mark.parametrize("args", [None, "", "5", "5 "])
-def test_note_empty_argument_gives_hint_and_changes_nothing(args):
-    msg, api = make_message(), make_api()
-
-    run("note", msg, api, args)
-
-    assert reply_text(msg)
-    assert_no_api_calls(api)
-
-
-def test_note_4000_chars_is_accepted():
-    msg, api = make_message(), make_api()
-
-    run("note", msg, api, "5 " + "x" * 4000)
-
-    api.patch_note.assert_awaited_once_with(ALLOWED, 5, "x" * 4000)
-
-
-def test_note_4001_chars_gives_error_without_api_call():
-    msg, api = make_message(), make_api()
-
-    run("note", msg, api, "5 " + "x" * 4001)
-
-    assert reply_text(msg)
-    assert_no_api_calls(api)
-
-
-def test_delete_without_confirmation_fetches_video_and_does_not_delete():
-    video = make_video(5, title="Название", ai_tags=["a", "b", "c"], user_tags=["d", "e", "f", "g"], user_note="заметка")
-    api = make_api(get_video=AsyncMock(return_value=video))
-    msg = make_message()
-
-    run("delete", msg, api, "5")
-
-    api.get_video.assert_awaited_once_with(ALLOWED, 5)
-    assert api.delete_video.await_count == 0
-    text = reply_text(msg)
-    assert "#5" in text and "Название" in text and "есть заметка" in text
-    assert "7" in text
-    assert "/delete 5 да" in text
-
-
-def test_delete_prompt_without_note_has_no_note_mark():
-    api = make_api(get_video=AsyncMock(return_value=make_video(5, user_note=None)))
-    msg = make_message()
-
-    run("delete", msg, api, "5")
-
-    assert "есть заметка" not in reply_text(msg)
-
-
-def test_delete_prompt_without_title_uses_summary_start():
-    api = make_api(get_video=AsyncMock(return_value=make_video(5, title=None, ai_summary="Начало резюме видео")))
-    msg = make_message()
-
-    run("delete", msg, api, "5")
-
-    assert "Начало резюме" in reply_text(msg)
-
-
-def test_delete_prompt_without_title_and_summary_is_just_the_id():
-    api = make_api(get_video=AsyncMock(return_value=make_video(5, title=None, ai_summary=None)))
-    msg = make_message()
-
-    run("delete", msg, api, "5")
-
-    text = reply_text(msg)
-    assert "#5" in text and "None" not in text
-
-
-def test_delete_prompt_truncates_title_to_60_chars_before_escaping():
-    api = make_api(get_video=AsyncMock(return_value=make_video(5, title="x" * 100)))
-    msg = make_message()
-
-    run("delete", msg, api, "5")
-
-    text = reply_text(msg)
-    assert "x" * 60 in text and "x" * 61 not in text
-
-
-def test_delete_prompt_escapes_title():
-    api = make_api(get_video=AsyncMock(return_value=make_video(5, title="<b>Tom & Jerry")))
-    msg = make_message()
-
-    run("delete", msg, api, "5")
-
-    text = reply_text(msg)
-    assert "&lt;b&gt;Tom &amp; Jerry" in text and "&amp;amp;" not in text
-
-
-@pytest.mark.parametrize("tail", ["да", "ДА", "Да"])
-def test_delete_confirmed_deletes_once_without_fetching(tail):
-    msg, api = make_message(), make_api()
-
-    run("delete", msg, api, f"5 {tail}")
-
-    api.delete_video.assert_awaited_once_with(ALLOWED, 5)
-    assert api.get_video.await_count == 0
-    assert "Удалено #5" in reply_text(msg)
-
-
-@pytest.mark.parametrize("tail", ["нет", "да да", "да нет", "yes"])
-def test_delete_other_tail_repeats_confirmation_prompt(tail):
-    msg, api = make_message(), make_api()
-
-    run("delete", msg, api, f"5 {tail}")
-
-    assert api.delete_video.await_count == 0
-    api.get_video.assert_awaited_once_with(ALLOWED, 5)
-    assert "/delete 5 да" in reply_text(msg)
-
-
-@pytest.mark.parametrize("args,failing", [("5", "get_video"), ("5 да", "delete_video")])
-def test_delete_not_found_on_either_step_says_not_found(args, failing):
-    api = make_api(**{failing: AsyncMock(side_effect=api_error("not_found", 404))})
-    msg = make_message()
-
-    run("delete", msg, api, args)
-
-    assert "не найдено" in reply_text(msg)
-
-
-def test_retry_calls_api_and_confirms_requeue():
-    msg, api = make_message(), make_api()
-
-    run("retry", msg, api, "5")
-
-    api.retry_video.assert_awaited_once_with(ALLOWED, 5)
-    text = reply_text(msg)
-    assert "поставлено на повторную обработку" in text.lower() and "#5" in text
-
-
-def test_retry_limit_not_retryable_and_not_found_have_three_different_texts():
-    texts = {}
-    for code, status in (("retry_limit", 409), ("not_retryable", 409), ("not_found", 404)):
-        msg = make_message()
-        run("retry", msg, make_api(retry_video=AsyncMock(side_effect=api_error(code, status))), "5")
-        texts[code] = reply_text(msg)
-
-    assert len(set(texts.values())) == 3
-    assert "не найдено" in texts["not_found"]
-
-
-BAD_IDS = ["abc", "-1", "0", "1.5", "#5", "١٢", "1234567890", None]
-WITH_ID = [("tag", "+a"), ("note", "text"), ("delete", ""), ("delete", "да"), ("retry", "")]
-
-
-@pytest.mark.parametrize("name,rest", WITH_ID)
-@pytest.mark.parametrize("bad", BAD_IDS)
-def test_commands_invalid_id_gives_hint_without_api_call(name, rest, bad):
-    args = " ".join(p for p in (bad, rest) if p)
-    msg, api = make_message(), make_api()
-
-    run(name, msg, api, args or None)
-
-    assert reply_text(msg)
-    assert_no_api_calls(api)
-
-
 @pytest.mark.parametrize("arg,expected", [("007", 7), ("5", 5), ("123456789", 123456789), ("1", 1)])
 def test_parse_id_valid(arg, expected):
     from app.bot.commands import parse_id
@@ -531,64 +281,10 @@ def test_parse_id_invalid_returns_none(arg):
     assert parse_id(arg) is None
 
 
-def test_retry_leading_zeros_id_is_normalized():
-    msg, api = make_message(), make_api()
+def test_non_api_exception_does_not_crash_handler_or_leak_details():
+    msg, api = make_message(), make_api(list_videos=AsyncMock(side_effect=RuntimeError("secret detail")))
 
-    run("retry", msg, api, "007")
-
-    api.retry_video.assert_awaited_once_with(ALLOWED, 7)
-
-
-ERROR_CASES = [
-    ("retry", "5", api_error("not_found", 404), "retry_video"),
-    ("tag", "5 +a", api_error("invalid_tags", 422), "patch_tags"),
-    ("tag", "5 +a", api_error("empty_patch", 422), "patch_tags"),
-    ("list", None, api_error("rate_limited", 429, retry_after=7), "list_videos"),
-    ("list", None, api_error("api_unavailable", 0), "list_videos"),
-    ("retry", "5", api_error("queue_unavailable", 503), "retry_video"),
-    ("note", "5 x", api_error("boom_internal_code", 500), "patch_note"),
-    ("retry", "5", api_error("weird_unknown_code", 418), "retry_video"),
-    ("note", "5 x", api_error("unknown", 422), "patch_note"),
-]
-
-
-@pytest.mark.parametrize("name,args,err,method", ERROR_CASES)
-def test_api_error_gives_meaningful_text_without_raw_code(name, args, err, method):
-    msg, api = make_message(), make_api(**{method: AsyncMock(side_effect=err)})
-
-    run(name, msg, api, args)
-
-    text = reply_text(msg)
-    assert text.strip()
-    assert err.code not in text
-    assert "BotApiError" not in text and "Traceback" not in text
-
-
-def test_api_error_texts_differ_for_not_found_unavailable_and_unknown():
-    texts = []
-    for err in (api_error("not_found", 404), api_error("api_unavailable", 0), api_error("weird_unknown_code", 418)):
-        msg = make_message()
-        run("retry", msg, make_api(retry_video=AsyncMock(side_effect=err)), "5")
-        texts.append(reply_text(msg))
-
-    assert len(set(texts)) == 3
-
-
-def test_api_error_unavailable_503_and_5xx_share_unavailable_text():
-    texts = []
-    for err in (api_error("api_unavailable", 0), api_error("queue_unavailable", 503)):
-        msg = make_message()
-        run("retry", msg, make_api(retry_video=AsyncMock(side_effect=err)), "5")
-        texts.append(reply_text(msg))
-
-    assert texts[0] == texts[1]
-
-
-@pytest.mark.parametrize("name,args,method", [("retry", "5", "retry_video"), ("list", None, "list_videos"), ("delete", "5", "get_video")])
-def test_non_api_exception_does_not_crash_handler_or_leak_details(name, args, method):
-    msg, api = make_message(), make_api(**{method: AsyncMock(side_effect=RuntimeError("secret detail"))})
-
-    run(name, msg, api, args)
+    run("list", msg, api)
 
     text = reply_text(msg)
     assert text.strip() and "secret detail" not in text

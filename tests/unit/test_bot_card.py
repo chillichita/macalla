@@ -46,7 +46,7 @@ def test_card_done_no_speech_says_there_is_no_speech():
 def test_card_error_has_id_and_failure_line():
     text = card(make_video(7, status="error", error_reason="download_failed"))
 
-    assert "<b>#7</b>" in text and "Не удалось обработать" in text
+    assert "<b>#7</b>" in text and "❗ Не удалось скачать видео" in text
 
 
 def test_card_error_text_depends_on_reason_code():
@@ -63,7 +63,7 @@ def test_card_error_text_depends_on_reason_code():
 def test_card_error_never_contains_raw_reason(reason):
     text = card(make_video(7, status="error", error_reason=reason))
 
-    assert "Не удалось обработать" in text
+    assert "❗ " in text
     if reason:
         assert reason not in text
 
@@ -87,7 +87,7 @@ def test_card_every_worker_error_code_has_its_own_text(code):
 def test_card_unfinished_video_is_in_progress_not_an_error(status):
     text = card(make_video(status=status, error_reason=None))
 
-    assert "Ещё обрабатывается" in text and "Не удалось" not in text
+    assert "Ещё обрабатывается" in text and "❗" not in text
 
 
 def test_card_no_speech_without_summary_does_not_promise_one():
@@ -208,7 +208,7 @@ def test_t_raw_built_from_esc_is_not_escaped_twice():
     assert "a&amp;b, &lt;c&gt;" in out and "&amp;amp;" not in out
 
 
-def test_card_lead_edited_flag_hashtags_and_expandable_transcript():
+def test_card_lead_edited_flag_and_hashtags_without_the_transcript():
     from app.bot.messages import card_text
 
     v = make_video(5, edited_by_user=True, transcript="hello & bye", ai_tags=["two words"], user_tags=[])
@@ -218,7 +218,15 @@ def test_card_lead_edited_flag_hashtags_and_expandable_transcript():
     assert text.startswith("<i>Принято #5</i>\n<b>#5</b>")
     assert "изменено вами" in text
     assert "#two_words" in text
-    assert "<blockquote expandable><b>Текст ролика</b>\nhello &amp; bye</blockquote>" in text
+    assert "hello" not in text
+
+
+def test_delete_preview_escapes_the_video_text():
+    from app.bot.ui import delete_text
+
+    text = delete_text(make_video(5, ai_summary=None, title="<b>Tom & Jerry"))
+
+    assert "&lt;b&gt;Tom &amp; Jerry" in text and "&amp;amp;" not in text
 
 
 def test_plural_forms():

@@ -21,7 +21,7 @@ PHOTO_ID = "7300000000000000002"
 PHOTO = f"https://www.tiktok.com/@alice/photo/{PHOTO_ID}"
 SHORT = url_fakes.SHORT
 
-ERR_PHOTO = "Посты с фото пока не поддерживаются"
+ERR_PHOTO = "❗ Посты с фото пока не поддерживаются"
 BATCH_PHOTO = "Посты с фото, пока не поддерживаются: {}"
 
 opener = url_fakes.opener
@@ -294,7 +294,7 @@ def test_batch_photo_not_tiktok_and_failed_video_are_counted_separately():
 
     lines = final.splitlines()
     assert BATCH_PHOTO.format(1) in lines
-    assert "Не ссылки TikTok: 1" in lines and "Ошибок: 1" in lines
+    assert "Не ссылки TikTok: 1" in lines and "❗ Ошибок: 1" in lines
 
 
 def test_batch_of_only_photo_links_reports_all_of_them_and_marks_nothing():

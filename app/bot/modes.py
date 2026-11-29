@@ -1,7 +1,9 @@
 import asyncio
 import logging
+import math
 import re
 import time
+import weakref
 
 from aiogram import F, Router
 from aiogram.dispatcher.event.bases import SkipHandler
@@ -13,17 +15,22 @@ from aiogram.types import Message
 from app.bot import ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import extract_links
-from app.bot.messages import DEFAULT_LANG, Raw, esc, t
+from app.bot.messages import DEFAULT_LANG, Raw, esc, plural, t
 from app.config import settings
 from app.shared.schemas import NOTE_MAX
+from app.shared.tags import normalize_tags
 
 log = logging.getLogger("macalla.bot")
 router = Router()
 # Keep strong references to the timeout tasks, because asyncio holds tasks only weakly.
 _tasks: set[asyncio.Task] = set()
+_locks: "weakref.WeakValueDictionary" = weakref.WeakValueDictionary()
+# Telegram splits a long text into several messages; the parts after a refused one are dropped for this long.
+SKIP_SECONDS = 5
 
 
-# FSM data keys: "mode" is the active wait, "tags" the names fixed when the tag screen opened, "search" the last query.
+# FSM data keys: "mode" is the active wait, "tags" the names fixed when a tag screen opened, "search" the last query,
+# "views" the messages showing a note screen or card, "skip_until" the end of the window for the parts of a long text.
 class Mode(StatesGroup):
     note = State()
     tag = State()
@@ -34,6 +41,11 @@ _KIND_STATE = {"note": Mode.note, "tag": Mode.tag, "search": Mode.search}
 TIMEOUT = {"note": "bot_note_timeout", "tag": "bot_tag_timeout", "search": "bot_search_timeout"}
 
 
+def user_lock(state: FSMContext, name: str) -> asyncio.Lock:
+    """Return one lock per user and purpose in the running loop, for handlers that aiogram runs concurrently."""
+    return _locks.setdefault((asyncio.get_running_loop(), state.key, name), asyncio.Lock())
+
+
 async def get_mode(state: FSMContext) -> dict | None:
     return (await state.get_data()).get("mode")
 
@@ -41,25 +53,63 @@ async def get_mode(state: FSMContext) -> dict | None:
 async def end_mode(state: FSMContext) -> None:
     # set_state(None) keeps the FSM data, so that the search and tag screens stay usable.
     await state.set_state(None)
-    await state.update_data(mode=None)
+    # update_data reads and rewrites all the data, so skip it when a concurrent handler could be overwritten for nothing.
+    if await get_mode(state):
+        await state.update_data(mode=None)
 
 
-async def start_mode(bot, state: FSMContext, kind: str, vid: int, chat: int, msg: int, ref: tuple[int, int] | None = None) -> None:
+async def start_mode(bot, state: FSMContext, kind: str, vid: int, chat: int, msg: int, ref: tuple[int, int] | None = None,
+                     ask: str | None = None) -> None:
     """Start a wait mode that replaces any other; chat/msg is the prompt, ref the screen to refresh afterwards."""
     seconds = getattr(settings, TIMEOUT[kind])
     token = time.time_ns()
     await state.set_state(_KIND_STATE[kind])
-    await state.update_data(mode={"kind": kind, "vid": vid, "chat": chat, "msg": msg, "ref": list(ref) if ref else None,
-                                  "token": token, "deadline": time.time() + seconds})
+    mode = {"kind": kind, "vid": vid, "chat": chat, "msg": msg, "ref": list(ref) if ref else None,
+            "ask": ask or f"{kind}_ask", "token": token, "deadline": time.time() + seconds}
+    if kind == "note":
+        mode["op"] = "append" if ask == "note_append" else "replace"
+    await state.update_data(mode=mode)
     task = asyncio.create_task(_expire(bot, state, token, seconds))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
 
 
-async def close_prompt(bot, m: dict, key: str, **kw) -> None:
+def _prompt_head(kind: str, vid: int, ask: str | None) -> str:
+    return t(DEFAULT_LANG, ask or f"{kind}_ask", id=vid)
+
+
+async def start_input(message: Message, bot, state: FSMContext, kind: str, vid: int, ask: str,
+                      ref: tuple[int, int] | None = None) -> None:
+    """Send the prompt for a note or tag text and wait for it."""
+    minutes = max(1, math.ceil(getattr(settings, TIMEOUT[kind]) / 60))
+    wait = t(DEFAULT_LANG, "mode_wait", n=minutes, word=plural(minutes, t(DEFAULT_LANG, "plural_minute")))
+    # A double tap runs two of these at once, and the second must close the first one's prompt.
+    async with user_lock(state, "prompt"):
+        sent = await message.answer(f"{_prompt_head(kind, vid, ask)}\n{wait}", reply_markup=ui.cancel_kb(vid, kind == "tag"))
+        await cancel_input(bot, state)
+        await start_mode(bot, state, kind, vid, sent.chat.id, sent.message_id, ref=ref, ask=ask)
+
+
+async def close_prompt(bot, m: dict, key: str | None = None) -> None:
+    """Replace the prompt with the outcome, or without a key leave just its question and no buttons."""
     # The search prompt is the Find screen itself, so it stays as is.
     if m["kind"] != "search":
-        await ui.edit(bot, m["chat"], m["msg"], t(DEFAULT_LANG, key, **kw), None)
+        text = t(DEFAULT_LANG, key, id=m["vid"]) if key else _prompt_head(m["kind"], m["vid"], m.get("ask"))
+        await ui.try_edit(bot, m["chat"], m["msg"], text, None)
+
+
+async def cancel_input(bot, state: FSMContext) -> None:
+    """End the active wait mode because the user started something else."""
+    m = await get_mode(state)
+    await end_mode(state)
+    if m:
+        await close_prompt(bot, m, f"{m['kind']}_timeout" if time.time() > m["deadline"] else f"{m['kind']}_cancel")
+
+
+async def skipping(message: Message, state: FSMContext) -> bool:
+    """Tell whether this text is a leftover part of a note that was refused as too long."""
+    until = (await state.get_data()).get("skip_until") or 0
+    return time.time() < until and not extract_links(message.text or "", message.entities)
 
 
 async def _expire(bot, state: FSMContext, token: int, seconds: float) -> None:
@@ -73,11 +123,11 @@ async def _expire(bot, state: FSMContext, token: int, seconds: float) -> None:
         log.warning("mode timeout failed: %s", type(e).__name__)
 
 
-async def open_results(message: Message, api: ApiClient, state: FSMContext, bot, q: str | None) -> None:
+async def open_results(message: Message, api: ApiClient, state: FSMContext, bot, q: str | None, hint: str | None = None) -> None:
     """End any wait mode, send a new message and turn it into the result list."""
     await end_mode(state)
     sent = await message.answer(t(DEFAULT_LANG, "searching"))
-    await ui.show_results(bot, api, state, message.from_user.id, sent.chat.id, sent.message_id, q)
+    await ui.show_results(bot, api, state, message.from_user.id, sent.chat.id, sent.message_id, q, hint=hint)
 
 
 async def open_find(message: Message, state: FSMContext, bot) -> None:
@@ -85,86 +135,144 @@ async def open_find(message: Message, state: FSMContext, bot) -> None:
     await start_mode(bot, state, "search", 0, sent.chat.id, sent.message_id)
 
 
-async def _save(message: Message, bot, state: FSMContext, m: dict, call) -> dict | None:
-    """Await the save and close the mode, or answer the error and return None."""
+async def remember_note(store, tg: int, vid: int, old: str | None) -> int | None:
+    """Keep the replaced note and return its version, or None if it could not be kept."""
     try:
-        v = await call
-    except BotApiError as e:
-        if e.code == "not_found":
-            await end_mode(state)
-            await close_prompt(bot, m, "mode_gone", id=m["vid"])
-        # Stay in the mode, so that the user can try again.
-        elif e.code in ("invalid_tags", "empty_patch"):
-            await message.answer(t(DEFAULT_LANG, "cmd_invalid_tags"))
-        else:
-            log.warning("mode save failed: status=%s code=%s", e.status, e.code)
-            await message.answer(t(DEFAULT_LANG, "err_unavailable" if e.status >= 500 or e.status == 0 else "err_internal"))
+        return await store.set_prev_note(tg, vid, old)
+    # The note is already changed, so a storage failure only costs the return button.
+    except Exception as e:
+        log.warning("previous note not kept: %s", type(e).__name__)
         return None
-    await end_mode(state)
-    await close_prompt(bot, m, f"{m['kind']}_got", id=m["vid"])
-    return v
 
 
-async def _on_note(message: Message, api: ApiClient, bot, state: FSMContext, m: dict, text: str) -> None:
-    if len(text) > NOTE_MAX:
-        await message.answer(t(DEFAULT_LANG, "cmd_note_too_long"))
+async def _resume(bot, state: FSMContext, m: dict) -> None:
+    """Wait again after a failed save, unless the user has started another input meanwhile."""
+    if await get_mode(state):
+        await close_prompt(bot, m)
         return
-    v = await _save(message, bot, state, m, api.patch_note(message.from_user.id, m["vid"], text.strip() or None))
-    if v is None:
-        return
-    await message.answer(t(DEFAULT_LANG, "note_saved", id=m["vid"]))
-    if m.get("ref"):
-        await ui.show_card(bot, m["ref"][0], m["ref"][1], v)
+    await start_mode(bot, state, m["kind"], m["vid"], m["chat"], m["msg"], ref=m.get("ref"), ask=m.get("ask"))
+    await ui.edit_markup(bot, m["chat"], m["msg"], ui.cancel_kb(m["vid"], m["kind"] == "tag"))
 
 
-async def _on_tag(message: Message, api: ApiClient, bot, state: FSMContext, m: dict, text: str) -> None:
+class _Refused(Exception):
+    """The text cannot be saved; the message says why and the input stays open."""
+
+
+async def _write_note(api: ApiClient, store, tg: int, m: dict, text: str):
+    """Save the note; return the video, the confirmation and its keyboard."""
     vid = m["vid"]
+    old = (await api.get_video(tg, vid)).get("user_note")
+    note = text.strip()
+    if m.get("op") == "append" and old:
+        room = max(NOTE_MAX - len(old) - 1, 0)
+        if len(note) > room:
+            raise _Refused(t(DEFAULT_LANG, "note_no_room", n=room, word=plural(room, t(DEFAULT_LANG, "plural_char"))))
+        note = f"{old}\n{note}" if note else old
+    v = await api.patch_note(tg, vid, note or None)
+    ver = await remember_note(store, tg, vid, old)
+    # A first note has nothing to return to.
+    return v, t(DEFAULT_LANG, "note_saved", id=vid), ui.restore_kb(vid, ver) if old else None
+
+
+async def _write_tags(api: ApiClient, store, tg: int, m: dict, text: str):
     names = [x.strip() for x in text.split(",") if x.strip()]
-    v = await _save(message, bot, state, m, api.patch_tags(message.from_user.id, vid, names, []))
-    if v is None:
+    v = await api.patch_tags(tg, m["vid"], names, [])
+    tags = Raw(", ".join(esc(x) for x in normalize_tags(names)))
+    return v, t(DEFAULT_LANG, "tags_added", id=m["vid"], tags=tags), None
+
+
+_WRITE = {"note": _write_note, "tag": _write_tags}
+
+
+async def _refresh(bot, state: FSMContext, m: dict, v: dict) -> None:
+    """Redraw the screen the input was started from."""
+    if m["kind"] == "note":
+        await ui.redraw_view(bot, state, v)
         return
-    await message.answer(t(DEFAULT_LANG, "tags_added", id=vid, tags=Raw(", ".join(esc(x) for x in names))))
     screen = (await state.get_data()).get("tags")
-    if m.get("ref") and screen and screen["vid"] == vid:
-        merged = list(dict.fromkeys(screen["names"] + ui.tag_names(v)))
-        await state.update_data(tags={"vid": vid, "names": merged})
-        await ui.edit(bot, m["ref"][0], m["ref"][1], ui.tags_text(vid, merged), ui.tags_kb(vid, merged, set(ui.tag_names(v))))
+    if m.get("ref") and screen and screen["vid"] == v["id"]:
+        await state.update_data(tags={"vid": v["id"], "names": ui.tag_names(v)})
+        await ui.try_edit(bot, m["ref"][0], m["ref"][1], ui.tags_text(v), ui.tags_kb(v))
 
 
-async def _on_search(message: Message, api: ApiClient, bot, state: FSMContext, m: dict, text: str) -> None:
-    await open_results(message, api, state, bot, text.strip()[:200])
+async def _save(message: Message, api: ApiClient, bot, state: FSMContext, store, m: dict, text: str) -> None:
+    # One change of a video at a time: a note save reads the note it replaces, so a parallel one would lose text.
+    async with user_lock(state, f"{m['kind']}:{m['vid']}"):
+        await _save_locked(message, api, bot, state, store, m, text)
 
 
-_ON_TEXT = {"note": _on_note, "tag": _on_tag, "search": _on_search}
+async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext, store, m: dict, text: str) -> None:
+    kind, vid = m["kind"], m["vid"]
+    await ui.edit_markup(bot, m["chat"], m["msg"], None)
+    status = await ui.try_answer(message, t(DEFAULT_LANG, f"{kind}_saving"))
+    try:
+        v, answer, markup = await _WRITE[kind](api, store, message.from_user.id, m, text)
+    except _Refused as e:
+        failure = str(e)
+    except BotApiError as e:
+        log.warning("mode save failed: status=%s code=%s", e.status, e.code)
+        if e.code == "not_found":
+            await close_prompt(bot, m)
+            await ui.report(message, bot, status, t(DEFAULT_LANG, "mode_gone", id=vid))
+            return
+        # The API answers invalid_request when a name or the number of names is over the request schema's limits.
+        if e.code in ("invalid_tags", "empty_patch") or (kind == "tag" and e.code == "invalid_request"):
+            failure = t(DEFAULT_LANG, "cmd_invalid_tags")
+        else:
+            reason = "unavailable" if e.status >= 500 or e.status == 0 else "failed"
+            failure = t(DEFAULT_LANG, f"{kind}_save_{reason}", id=vid)
+    # Without this the status would stay at "saving" and the typed text would be lost without a word.
+    except Exception as e:
+        log.error("mode save crashed: %s", type(e).__name__)
+        failure = t(DEFAULT_LANG, f"{kind}_save_failed", id=vid)
+    else:
+        await close_prompt(bot, m)
+        await ui.report(message, bot, status, answer, markup)
+        await _refresh(bot, state, m, v)
+        return
+    await ui.report(message, bot, status, failure)
+    await _resume(bot, state, m)
 
 
 @router.message(StateFilter(Mode.note, Mode.tag, Mode.search), F.text.startswith("/"))
 async def on_command_in_mode(message: Message, bot, state: FSMContext) -> None:
     """Cancel the wait mode and raise SkipHandler, so that the command still runs."""
-    m = await get_mode(state)
-    await end_mode(state)
-    if m:
-        await close_prompt(bot, m, f"{m['kind']}_cancel")
+    await cancel_input(bot, state)
     raise SkipHandler
 
 
 @router.message(StateFilter(Mode.note, Mode.tag, Mode.search), F.text)
-async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext) -> None:
-    m = await get_mode(state)
-    # The state can outlive its data if Redis was cleared, so behave as if there is no mode.
-    if not m:
-        await state.set_state(None)
-        raise SkipHandler
-    kind = m["kind"]
-    # The timeout task dies with a restart, so the deadline is checked here too.
-    if time.time() > m["deadline"]:
-        await end_mode(state)
-        await close_prompt(bot, m, f"{kind}_timeout")
-        raise SkipHandler
+async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext, store) -> None:
     text = message.text or ""
-    if extract_links(text, message.entities) and not re.sub(r"https?://\S+", "", text).strip():
+    # Parts of one long text are handled concurrently, so only one of them at a time may take the input.
+    async with user_lock(state, "input"):
+        m = await get_mode(state)
+        if not m:
+            if await skipping(message, state):
+                return
+            # The state can outlive its data if Redis was cleared, so behave as if there is no mode.
+            await state.set_state(None)
+            raise SkipHandler
+        kind = m["kind"]
+        # The timeout task dies with a restart, so the deadline is checked here too.
+        if time.time() > m["deadline"]:
+            await end_mode(state)
+            await close_prompt(bot, m, f"{kind}_timeout")
+            raise SkipHandler
+        if extract_links(text, message.entities) and not re.sub(r"https?://\S+", "", text).strip():
+            await end_mode(state)
+            await close_prompt(bot, m, f"{kind}_link")
+            # SkipHandler lets on_text take the links as new videos.
+            raise SkipHandler
+        too_long = kind == "note" and len(text) > NOTE_MAX
+        if too_long:
+            await state.update_data(skip_until=time.time() + SKIP_SECONDS)
+        # The input is closed before anything is sent, so that no button or later text can act on it during the save.
         await end_mode(state)
-        await close_prompt(bot, m, f"{kind}_link")
-        # SkipHandler lets on_text take the links as new videos.
-        raise SkipHandler
-    await _ON_TEXT[kind](message, api, bot, state, m, text)
+    if kind == "search":
+        await ui.guard(message, open_results(message, api, state, bot, text.strip()[:200]))
+    elif too_long:
+        await ui.try_answer(message, t(DEFAULT_LANG, "note_too_long"))
+        await close_prompt(bot, m)
+    else:
+        await _save(message, api, bot, state, store, m, text)

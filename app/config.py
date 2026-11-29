@@ -40,8 +40,8 @@ class Settings(BaseSettings):
     events_stream: str = "macalla:events"
     events_maxlen: int = 10000
 
-    bot_note_timeout: int = 60  # Wait for note text, in seconds.
-    bot_tag_timeout: int = 60
+    bot_note_timeout: int = 300  # Wait for note text, in seconds.
+    bot_tag_timeout: int = 300
     bot_search_timeout: int = 60
     bot_batch_threshold: int = 4  # This many links make a batch.
     bot_edit_interval: float = 2.0  # Telegram limits message edits.

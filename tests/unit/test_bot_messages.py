@@ -100,7 +100,7 @@ def test_t_template_without_fields_is_returned_verbatim():
 def test_templates_with_hostile_values_leave_only_allowed_tags():
     from app.bot.messages import t
 
-    allowed = re.compile(r"</?(b|i|code|blockquote)>")
+    allowed = re.compile(r"</?(b|i|code|blockquote|pre)>")
     for key, tpl in _ru().items():
         kw = {f: "<script>&" for f in _fields(tpl)}
         out = allowed.sub("", t("ru", key, **kw))

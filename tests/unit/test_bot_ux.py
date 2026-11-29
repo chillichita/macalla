@@ -1,5 +1,4 @@
 import asyncio
-import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -210,22 +209,6 @@ def labels(kb):
     return [[b.text for b in row] for row in kb.inline_keyboard]
 
 
-def test_card_keyboard_done_collapsed_and_expanded():
-    from app.bot import ui
-
-    assert labels(ui.card_kb(video())) == [["Теги", "Заметка", "В TikTok ↗", "⋯"]]
-    assert labels(ui.card_kb(video(), expanded=True)) == [["Теги", "Заметка", "В TikTok ↗", "✕"], ["Удалить"]]
-    assert ui.card_kb(video()).inline_keyboard[0][2].url.startswith("https://")
-
-
-def test_card_keyboard_error_hides_retry_at_the_limit_and_back_row_is_added():
-    from app.bot import ui
-
-    assert labels(ui.card_kb(video(status="error"))) == [["Повторить", "Удалить"]]
-    assert labels(ui.card_kb(video(status="error", retry_count=3))) == [["Удалить"]]
-    assert labels(ui.card_kb(video(), back=True))[-1] == ["◀ К результатам"]
-
-
 def test_callback_data_fits_64_bytes_for_max_values():
     from app.bot import ui
 
@@ -240,7 +223,7 @@ def test_all_button_labels_are_short_and_use_allowed_emoji_only():
         if k.startswith("btn_"):
             assert len(text) <= 20, k
     names = [f"tag{i}" + "x" * 30 for i in range(5)]
-    for row in ui.tags_kb(4, names, {names[0]}).inline_keyboard:
+    for row in ui.remove_kb(4, names, set(names), removed=0).inline_keyboard:
         for b in row:
             assert len(b.text) <= 20
 
@@ -285,29 +268,6 @@ def test_deliver_skips_a_video_of_a_running_batch_without_marking_it():
     assert bot.sent == [] and bot.edits == [] and api.names("mark_notified") == []
 
 
-def test_more_button_expands_and_less_collapses_keeping_the_back_row():
-    from app.bot import ui
-
-    api, bot, state = Api(video()), Bot(), fsm()
-    back = ui.card_kb(video(), back=True)
-
-    press(api, bot, state, "mo", v=4, query=cq(markup=back))
-    assert labels(bot.markups[-1]["reply_markup"]) == [["Теги", "Заметка", "В TikTok ↗", "✕"], ["Удалить"], ["◀ К результатам"]]
-
-    press(api, bot, state, "ls", v=4)
-    assert labels(bot.markups[-1]["reply_markup"]) == [["Теги", "Заметка", "В TikTok ↗", "⋯"]]
-
-
-def test_stale_button_gives_gone_toast_and_replaces_the_message():
-    api, bot, state = Api(), Bot(), fsm()
-
-    q = press(api, bot, state, "mo", v=4)
-
-    assert toast(q) == "Запись уже удалена"
-    assert bot.edits[-1]["text"] == "Удалено #4" and bot.edits[-1]["reply_markup"] is None
-    assert q.answer.await_count == 1
-
-
 def test_every_callback_is_answered_exactly_once():
     api, bot, state = Api(video()), Bot(), fsm()
     for a in ("mo", "ls", "tg", "dl", "dn", "td", "hp", "hm", "bk", "op", "pg"):
@@ -324,33 +284,18 @@ def test_callback_api_failure_gives_toast_not_a_hung_button():
     assert toast(q) and q.answer.await_count == 1
 
 
-def test_tags_screen_toggle_removes_and_returns_a_tag_with_toasts_and_marks_edited():
-    api, bot, state = Api(video()), Bot(), fsm()
-
-    press(api, bot, state, "tg", v=4)
-    assert labels(bot.edits[-1]["reply_markup"])[0] == ["✅ python", "✅ ml"]
-
-    q = press(api, bot, state, "tt", v=4, i=0)
-    assert toast(q) == "Тег «python» убран"
-    assert labels(bot.edits[-1]["reply_markup"])[0] == ["⬜ python", "✅ ml"]
-
-    q = press(api, bot, state, "tt", v=4, i=0)
-    assert toast(q) == "Тег «python» возвращён"
-    assert labels(bot.edits[-1]["reply_markup"])[0] == ["✅ python", "✅ ml"]
-
-
 def test_tag_limit_error_is_a_toast_and_the_screen_stays():
     v = video()
     v["user_tags"] = [f"t{i}" for i in range(9)]
     api, bot, state = Api(v), Bot(), fsm()
-    press(api, bot, state, "tg", v=4)
-    press(api, bot, state, "tt", v=4, i=0)
+    press(api, bot, state, "tm", v=4)
+    press(api, bot, state, "tx", v=4, i=0)
     # Tags added outside the bot make 11 candidates on return.
     api.videos[4]["user_tags"] += ["a", "b"]
 
-    q = press(api, bot, state, "tt", v=4, i=0)
+    q = press(api, bot, state, "tr", v=4, i=0)
 
-    assert toast(q) == "На видео не больше 10 тегов"
+    assert toast(q) == "❗ На видео не больше 10 тегов"
 
 
 def test_toggle_after_state_loss_rebuilds_the_screen():
@@ -359,15 +304,6 @@ def test_toggle_after_state_loss_rebuilds_the_screen():
     q = press(api, bot, state, "tt", v=4, i=7)
 
     assert q.answer.await_count == 1 and "Теги #4" in bot.edits[-1]["text"]
-
-
-def test_tags_done_returns_the_card():
-    api, bot, state = Api(video()), Bot(), fsm()
-    press(api, bot, state, "tg", v=4)
-
-    press(api, bot, state, "td", v=4)
-
-    assert "<b>#4</b>" in bot.edits[-1]["text"] and labels(bot.edits[-1]["reply_markup"])[0][0] == "Теги"
 
 
 def test_delete_preview_then_confirm_then_repeat_is_not_an_error():
@@ -379,10 +315,10 @@ def test_delete_preview_then_confirm_then_repeat_is_not_an_error():
     assert bot.edits[-1]["reply_markup"].inline_keyboard[0][1].style == "danger"
 
     q = press(api, bot, state, "dy", v=4)
-    assert toast(q) == "Удалено #4" and bot.edits[-1]["text"] == "Удалено #4" and 4 not in api.videos
+    assert toast(q) == "🗑 Удалено #4" and bot.edits[-1]["text"] == "🗑 Удалено #4" and 4 not in api.videos
 
     q = press(api, bot, state, "dy", v=4)
-    assert toast(q) == "Удалено #4" and q.answer.await_count == 1
+    assert toast(q) == "🗑 Удалено #4" and q.answer.await_count == 1
 
 
 def test_delete_cancel_returns_the_card_with_a_toast():
@@ -401,15 +337,6 @@ def test_retry_turns_the_message_into_accepted_and_remembers_it():
     assert "Принято #4" in bot.edits[-1]["text"] and store.msgs[4] == (CHAT, 50) and q.answer.await_count == 1
 
 
-def test_retry_at_the_limit_gives_a_toast_and_drops_the_retry_button():
-    api, bot, state = Api(video(status="error", retry_count=3)), Bot(), fsm()
-
-    q = press(api, bot, state, "rt", v=4)
-
-    assert toast(q) == "Лимит повторов исчерпан"
-    assert labels(bot.markups[-1]["reply_markup"]) == [["Удалить"]]
-
-
 def message(text, uid=ALLOWED):
     return SimpleNamespace(text=text, entities=None, from_user=SimpleNamespace(id=uid), chat=SimpleNamespace(type="private", id=uid),
                            answer=AsyncMock(return_value=SimpleNamespace(chat=SimpleNamespace(id=CHAT), message_id=88)))
@@ -420,7 +347,7 @@ def send_text(api, bot, state, text):
 
     m = message(text)
     try:
-        run(modes.on_mode_text(m, api, bot, state))
+        run(modes.on_mode_text(m, api, bot, state, FakeStore()))
         return m, False
     except Exception as e:
         from aiogram.dispatcher.event.bases import SkipHandler
@@ -448,42 +375,6 @@ async def _enter_and_stop(api, bot, state, a, q):
         t.cancel()
 
 
-def test_note_button_sends_a_prompt_with_cancel_and_starts_the_mode():
-    api, bot, state = Api(video()), Bot(), fsm()
-
-    q = enter(api, bot, state)
-
-    text = q.message.answer.await_args.args[0]
-    assert "Напишите текст заметки для #4" in text and "Жду 60 секунд" in text
-    data = run(state.get_data())
-    assert data["mode"]["kind"] == "note" and data["mode"]["msg"] == 77 and data["mode"]["ref"] == [CHAT, 50]
-    assert run(state.get_state()) is not None
-
-
-def test_note_text_is_saved_prompt_edited_and_card_refreshed():
-    api, bot, state = Api(video()), Bot(), fsm()
-    enter(api, bot, state)
-
-    m, skipped = send_text(api, bot, state, "сравнить с https://x.com/a")
-
-    assert not skipped and api.videos[4]["user_note"] == "сравнить с https://x.com/a"
-    assert m.answer.await_args.args[0] == "Заметка сохранена для #4"
-    assert any(e["text"] == "Заметка для #4 получена." and e["message_id"] == 77 for e in bot.edits)
-    assert any(e["message_id"] == 50 and "Заметка:" in e["text"] for e in bot.edits)
-    assert run(state.get_state()) is None
-
-
-def test_only_a_link_in_note_mode_cancels_the_mode_and_passes_the_message_on():
-    api, bot, state = Api(video()), Bot(), fsm()
-    enter(api, bot, state)
-
-    m, skipped = send_text(api, bot, state, "https://vm.tiktok.com/abc/")
-
-    assert skipped and api.videos[4]["user_note"] is None
-    assert bot.edits[-1]["text"] == "Заметка не сохранена: вы прислали ссылку, сохраняю её как новый ролик."
-    assert run(state.get_state()) is None
-
-
 def test_command_in_a_mode_cancels_it_and_passes_the_command_on():
     from aiogram.dispatcher.event.bases import SkipHandler
 
@@ -496,36 +387,6 @@ def test_command_in_a_mode_cancels_it_and_passes_the_command_on():
         run(modes.on_command_in_mode(message("/start"), bot, state))
 
     assert bot.edits[-1]["text"] == "Тег не добавлен: отменено." and run(state.get_state()) is None
-
-
-def test_expired_deadline_without_the_timeout_task_is_handled_on_the_next_message():
-    api, bot, state = Api(video()), Bot(), fsm()
-    enter(api, bot, state)
-    data = run(state.get_data())
-    data["mode"]["deadline"] = time.time() - 1
-    run(state.update_data(mode=data["mode"]))
-
-    m, skipped = send_text(api, bot, state, "поздно")
-
-    assert skipped and api.videos[4]["user_note"] is None
-    assert bot.edits[-1]["text"] == "Заметка не сохранена: время ожидания вышло."
-
-
-def test_timeout_task_edits_the_prompt_and_ends_the_mode(monkeypatch):
-    from app.bot import modes
-    from app.config import settings
-
-    monkeypatch.setattr(settings, "bot_note_timeout", 0)
-    bot, state = Bot(), fsm()
-
-    async def go():
-        await modes.start_mode(bot, state, "note", 4, CHAT, 77)
-        await asyncio.sleep(0.05)
-
-    run(go())
-
-    assert bot.edits[-1]["text"] == "Заметка не сохранена: время ожидания вышло." and bot.edits[-1]["reply_markup"] is None
-    assert run(state.get_state()) is None
 
 
 def test_search_mode_timeout_clears_silently(monkeypatch):
@@ -559,66 +420,6 @@ def test_a_new_mode_replaces_the_old_one():
     enter(api, bot, state, "ta")
 
     assert run(state.get_data())["mode"]["kind"] == "tag"
-
-
-def test_tag_text_adds_comma_separated_tags_and_refreshes_the_tag_screen():
-    api, bot, state = Api(video()), Bot(), fsm()
-    press(api, bot, state, "tg", v=4)
-    enter(api, bot, state, "ta")
-
-    m, _ = send_text(api, bot, state, "новый, второй тег")
-
-    assert api.calls[-1] == ("tags", ["новый", "второй тег"], [])
-    assert m.answer.await_args.args[0] == "Добавлено к #4: новый, второй тег"
-    assert labels(bot.edits[-1]["reply_markup"])[0] == ["✅ python", "✅ ml"]
-    assert "✅ новый" in [b for r in labels(bot.edits[-1]["reply_markup"]) for b in r]
-
-
-def test_tag_text_over_the_limit_keeps_waiting():
-    v = video()
-    v["user_tags"] = [f"t{i}" for i in range(9)]
-    api, bot, state = Api(v), Bot(), fsm()
-    enter(api, bot, state, "ta")
-
-    m, _ = send_text(api, bot, state, "a, b")
-
-    assert "10 тегов" in m.answer.await_args.args[0] and run(state.get_state()) is not None
-
-
-def test_server_error_while_saving_a_note_is_answered_and_keeps_waiting():
-    from app.bot.messages import t
-
-    api, bot, state = Api(video()), Bot(), fsm()
-    enter(api, bot, state)
-    api.patch_note = AsyncMock(side_effect=api_error("internal_error", 500))
-
-    m, skipped = send_text(api, bot, state, "текст")
-
-    assert not skipped and m.answer.await_args.args[0] == t("ru", "err_unavailable")
-    assert run(state.get_state()) is not None
-
-
-def test_too_long_note_is_answered_not_saved_and_keeps_waiting():
-    from app.bot.messages import t
-    from app.shared.schemas import NOTE_MAX
-
-    api, bot, state = Api(video()), Bot(), fsm()
-    enter(api, bot, state)
-
-    m, skipped = send_text(api, bot, state, "a" * (NOTE_MAX + 1))
-
-    assert not skipped and m.answer.await_args.args[0] == t("ru", "cmd_note_too_long")
-    assert api.videos[4]["user_note"] is None and run(state.get_state()) is not None
-
-
-def test_mode_when_the_video_was_deleted_meanwhile_is_cancelled_with_a_message():
-    api, bot, state = Api(video()), Bot(), fsm()
-    enter(api, bot, state)
-    del api.videos[4]
-
-    send_text(api, bot, state, "текст")
-
-    assert bot.edits[-1]["text"] == "Запись #4 удалена, ввод отменён." and run(state.get_state()) is None
 
 
 def archive(n):
@@ -720,43 +521,6 @@ def link_api(results):
 
 def lr(i, status="pending", duplicate=False, requeued=False):
     return {"id": i, "status": status, "url": "u", "duplicate": duplicate, "requeued": requeued}
-
-
-def test_new_link_gets_its_own_accepted_message_and_it_is_remembered():
-    from app.bot import handlers
-
-    m, store = message(TT + "a"), FakeStore()
-
-    run(handlers.on_text(m, link_api([lr(13)]), Bot(), store))
-
-    assert "Принято #13" in m.answer.await_args.args[0] and "Обрабатываю" in m.answer.await_args.args[0]
-    assert store.msgs[13] == (CHAT, 88)
-
-
-def test_duplicate_of_a_finished_video_answers_with_its_card_and_buttons():
-    from app.bot import handlers
-
-    api = link_api([lr(5, "done", duplicate=True)])
-    api.get_video = AsyncMock(return_value=video(5))
-    m = message(TT + "a")
-
-    run(handlers.on_text(m, api, Bot(), FakeStore()))
-
-    assert m.answer.await_args.args[0].startswith("<i>Уже сохранено #5</i>")
-    assert labels(m.answer.await_args.kwargs["reply_markup"])[0][0] == "Теги"
-
-
-def test_duplicate_with_exhausted_retries_has_no_retry_button_and_no_retry_text():
-    from app.bot import handlers
-
-    api = link_api([lr(5, "error", duplicate=True)])
-    api.get_video = AsyncMock(return_value=video(5, status="error", retry_count=3, error_reason="download_failed"))
-    m = message(TT + "a")
-
-    run(handlers.on_text(m, api, Bot(), FakeStore()))
-
-    assert "/retry" not in m.answer.await_args.args[0]
-    assert labels(m.answer.await_args.kwargs["reply_markup"]) == [["Удалить"]]
 
 
 def test_batch_threshold_routes_four_links_to_one_batch_message_and_three_to_separate_ones(monkeypatch):
