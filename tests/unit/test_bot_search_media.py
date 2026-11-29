@@ -111,7 +111,7 @@ def test_on_media_without_a_link_gets_one_hint_with_the_bottom_keyboard(kind):
 
     (m,) = sent(calls)
     assert m.text == HINT and isinstance(m.reply_markup, ReplyKeyboardMarkup)
-    assert [[b.text for b in row] for row in m.reply_markup.keyboard] == [["Архив", "Найти"]]
+    assert [[b.text for b in row] for row in m.reply_markup.keyboard] == [["Архив", "По тегам"]]
     assert m.reply_markup.input_field_placeholder == "Ссылка TikTok или слово для поиска"
     assert api.search.await_count == 0 and api.post_link.await_count == 0
 

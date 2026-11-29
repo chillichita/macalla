@@ -32,6 +32,7 @@ HELP = "\n".join([
     "/search борщ — сразу искать «борщ»",
     "/archive — все видео",
     "/errors — видео, которые не обработались",
+    "/tags — видео по тегам",
     "/help — этот список",
     "",
     "<b>Команды с номером видео</b> (номер виден на карточке: #30)",
@@ -70,8 +71,8 @@ def start_text(count_line: str) -> str:
         "",
         "Кнопки под полем ввода:",
         "«Архив» (/archive) — все ваши видео",
-        "«Найти» (/search) — поиск по слову",
-        "Можно и без кнопки: просто напишите слово.",
+        "«По тегам» (/tags) — видео по темам",
+        "Чтобы найти видео, просто напишите слово (или /search).",
         "",
         "/errors — что не обработалось",
         "/help — все команды",
@@ -82,7 +83,7 @@ def start_text(count_line: str) -> str:
 
 def assert_bottom_keyboard(markup):
     assert isinstance(markup, ReplyKeyboardMarkup), markup
-    assert [[b.text for b in row] for row in markup.keyboard] == [["Архив", "Найти"]]
+    assert [[b.text for b in row] for row in markup.keyboard] == [["Архив", "По тегам"]]
     assert markup.is_persistent is True and markup.resize_keyboard is True
 
 
@@ -288,7 +289,7 @@ def test_old_home_button_is_only_acknowledged(code):
 
 
 MENU = [
-    ("start", "Главный экран"), ("search", "Найти видео"), ("archive", "Все видео"), ("errors", "Что не обработалось"),
+    ("start", "Главный экран"), ("search", "Найти видео"), ("archive", "Все видео"), ("tags", "Видео по тегам"), ("errors", "Что не обработалось"),
     ("note", "Заметка к видео"), ("tag", "Теги видео"), ("delete", "Удалить видео"), ("retry", "Повторить обработку"),
     ("help", "Как пользоваться"),
 ]

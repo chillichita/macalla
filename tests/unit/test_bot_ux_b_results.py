@@ -69,7 +69,7 @@ def test_archive_has_the_filter_row_first_and_its_own_header():
     m = w.show("archive")
 
     assert w.rows(m.id)[0] == ALL and lines(w.chat.msgs[m.id].text)[0] == "Архив: 2"
-    assert [(w.data(m.id, x).a, w.data(m.id, x).i) for x in ALL] == [("fl", 0), ("fl", 1)]
+    assert [(w.data(m.id, x).a, w.data(m.id, x).i) for x in ALL] == [("fl", 0), ("fl", 2), ("fl", 1)]
     assert w.api.listed == [(ALLOWED, 0, None)]
 
 

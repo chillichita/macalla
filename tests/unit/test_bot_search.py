@@ -45,6 +45,7 @@ HELP = "\n".join([
     "/search борщ — сразу искать «борщ»",
     "/archive — все видео",
     "/errors — видео, которые не обработались",
+    "/tags — видео по тегам",
     "/help — этот список",
     "",
     "<b>Команды с номером видео</b> (номер виден на карточке: #30)",
@@ -67,7 +68,7 @@ def _settings(monkeypatch):
 
 def assert_bottom_keyboard(markup):
     assert isinstance(markup, ReplyKeyboardMarkup), markup
-    assert [[b.text for b in row] for row in markup.keyboard] == [["Архив", "Найти"]]
+    assert [[b.text for b in row] for row in markup.keyboard] == [["Архив", "По тегам"]]
     assert markup.input_field_placeholder == PLACEHOLDER
 
 
@@ -334,20 +335,6 @@ def test_help_ends_with_the_line_about_searching_by_text():
 
     (m,) = w.chat.new
     assert m.sent == HELP
-    assert_bottom_keyboard(m.markup)
-
-
-def test_start_says_that_a_word_can_be_written_without_the_button():
-    from app.bot import handlers
-
-    w = B()
-
-    run(handlers.on_start(w.message("/start"), w.api, w.state))
-
-    (m,) = w.chat.new
-    shown = m.sent.splitlines()
-    after_find = shown[shown.index("«Найти» (/search) — поиск по слову") + 1]
-    assert after_find == "Можно и без кнопки: просто напишите слово."
     assert_bottom_keyboard(m.markup)
 
 

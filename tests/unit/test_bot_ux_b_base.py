@@ -5,8 +5,8 @@ from bot_support import ALLOWED
 
 from unit.test_bot_ux_a_base import Api, World, rows, run, video
 
-ALL = ["• Все", "Ошибки"]
-ERRORS = ["Все", "• Ошибки"]
+ALL = ["• Все", "В обработке", "Ошибки"]
+ERRORS = ["Все", "В обработке", "• Ошибки"]
 BACK = ["◀ К результатам"]
 ARCHIVE = ["Архив"]
 NEXT = "Ещё ▶"

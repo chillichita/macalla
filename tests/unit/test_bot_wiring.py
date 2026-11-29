@@ -96,7 +96,7 @@ def test_start_sends_home_with_buttons():
 
     (m,) = [c for c in calls if isinstance(c, SendMessage)]
     assert "Macalla" in m.text and "В архиве 2 видео" in m.text
-    assert [b.text for b in m.reply_markup.keyboard[0]] == ["Архив", "Найти"]
+    assert [b.text for b in m.reply_markup.keyboard[0]] == ["Архив", "По тегам"]
 
 
 def test_button_press_is_parsed_edited_and_answered():
