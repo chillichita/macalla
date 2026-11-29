@@ -36,9 +36,19 @@ def pace_download(r=None, sleep=time.sleep, uniform=random.uniform) -> None:
 EVENT_VERSION = "1"
 
 
-def publish_event(r, video_id: int, user_id: int, telegram_id: int, status: str, error_reason: str | None) -> None:
-    """Add the final status to the event stream, without any URL or text of the video."""
+# No URL or text of the video may enter an event.
+def _publish(r, event: str, video_id: int, user_id: int, telegram_id: int, **fields: str) -> None:
     r.xadd(settings.events_stream, {
-        "schema_version": EVENT_VERSION, "event": "video_finished", "video_id": str(video_id), "user_id": str(user_id),
-        "telegram_id": str(telegram_id), "status": status, "error_reason": error_reason or ""},
+        "schema_version": EVENT_VERSION, "event": event, "video_id": str(video_id), "user_id": str(user_id),
+        "telegram_id": str(telegram_id), **fields},
         maxlen=settings.events_maxlen, approximate=True)
+
+
+def publish_event(r, video_id: int, user_id: int, telegram_id: int, status: str, error_reason: str | None) -> None:
+    """Add the final status to the event stream."""
+    _publish(r, "video_finished", video_id, user_id, telegram_id, status=status, error_reason=error_reason or "")
+
+
+def publish_stage(r, video_id: int, user_id: int, telegram_id: int, stage: str) -> None:
+    """Add the stage the processing has reached to the event stream."""
+    _publish(r, "video_stage", video_id, user_id, telegram_id, stage=stage)

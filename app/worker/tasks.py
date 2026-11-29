@@ -1,5 +1,6 @@
 import logging
 import threading
+from collections.abc import Callable
 
 from redis.exceptions import LockError, RedisError
 from rq import get_current_job
@@ -10,7 +11,13 @@ from sqlalchemy.dialects.postgresql import insert
 from app.db.models import Tag, User, Video, VideoTag
 from app.db.session import get_sync_sessionmaker
 from app.shared.tags import MAX_TAGS_PER_VIDEO
-from app.worker.infra import get_redis, pace_download, publish_event, video_lock
+from app.worker.infra import (
+    get_redis,
+    pace_download,
+    publish_event,
+    publish_stage,
+    video_lock,
+)
 from app.worker.pipeline import PipelineError, PipelineResult, run
 
 log = logging.getLogger(__name__)
@@ -65,8 +72,19 @@ def process_video(video_id: int) -> None:
     stop = threading.Event()
     heartbeat = threading.Thread(target=_keep_lock, args=(lock, stop), daemon=True)
     heartbeat.start()
+
+    def announce(stage: str) -> None:
+        try:
+            publish_stage(r, video_id, user_id, telegram_id, stage)
+        # The job's time limit may strike here and must still end the job.
+        except JobTimeoutException:
+            raise
+        # A lost stage only leaves an older line on the screen.
+        except Exception as e:
+            log.warning("stage of video %s not published: %s", video_id, type(e).__name__)
+
     try:
-        final = _process(video_id, r)
+        final = _process(video_id, r, announce)
         # Publish after the commit; a lost event must not change the job result.
         if final:
             try:
@@ -84,7 +102,7 @@ def process_video(video_id: int) -> None:
             pass
 
 
-def _process(video_id: int, r) -> tuple[str, str | None] | None:
+def _process(video_id: int, r, announce: Callable[[str], None]) -> tuple[str, str | None] | None:
     Session = get_sync_sessionmaker()
     with Session.begin() as s:
         claimed = s.execute(
@@ -106,7 +124,7 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
                 language=p.language, transcript_model=p.transcript_model))
 
     try:
-        res = run(url, existing, on_transcript=save_partial, pace=lambda: pace_download(r))
+        res = run(url, existing, on_transcript=save_partial, pace=lambda: pace_download(r), on_stage=announce)
     except Exception as e:
         if isinstance(e, PipelineError):
             code = e.code
@@ -119,6 +137,7 @@ def _process(video_id: int, r) -> tuple[str, str | None] | None:
             # A row waiting for its retry must be 'pending', or requeue_stale counts it as a dead worker.
             with Session.begin() as s:
                 s.execute(update(Video).where(*_processing(video_id)).values(status="pending"))
+            announce("retrying")
             raise
         with Session.begin() as s:
             hit = s.execute(update(Video).where(*_processing(video_id)).values(

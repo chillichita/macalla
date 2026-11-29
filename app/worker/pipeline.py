@@ -296,7 +296,9 @@ def compose(s: Summary, has_speech: bool, described: bool) -> str | None:
 
 
 def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineResult], None] | None = None,
-        pace: Callable[[], None] | None = None) -> PipelineResult:
+        pace: Callable[[], None] | None = None,
+        on_stage: Callable[[str], None] = lambda stage: None) -> PipelineResult:
+    on_stage("downloading")
     with tempfile.TemporaryDirectory(prefix="macalla_") as tmp:
         if pace:
             pace()
@@ -304,6 +306,7 @@ def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineRes
         video, audio = Path(tmp) / "v.mp4", Path(tmp) / "a.mp3"
         download(url, video)
         extract_audio(video, audio)
+        on_stage("transcribing")
         transcript, language = transcribe(audio, info.get("duration"))
 
     duration = info.get("duration")
@@ -324,6 +327,7 @@ def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineRes
     if res.no_speech and not described:
         # With nothing to summarize the video still ends as done, so that the link is not lost.
         return res
+    on_stage("summarizing")
     s, tokens_in, tokens_out = summarize(transcript, meta, existing_tags)
     text = compose(s, not res.no_speech, described)
     # Without a summary the title would be made up from the same unclear speech.

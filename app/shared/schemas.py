@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, field_validator
 
 FINAL_STATUSES = ("done", "error")
+STAGES = ("downloading", "transcribing", "summarizing", "retrying")
 PROCESSING_STATUSES = ("pending", "processing")
 Status = Literal["pending", "processing", "done", "error"]
 NOTE_MAX = 4000
