@@ -65,6 +65,15 @@ class Settings(BaseSettings):
     bot_ask_wait: int = 120  # How long the bot waits for an answer, in seconds.
     bot_ask_timeout: int = 300  # Wait for the text of a question, in seconds.
 
+    voice_max_seconds: int = 30
+    voice_max_bytes: int = 2097152
+    voice_hour_limit: int = 20  # Per user in any hour.
+    voice_audio_ttl: int = 120  # The audio is deleted when it is taken; this covers one that never is.
+    voice_queue_ttl: int = 60
+    voice_result_ttl: int = 600  # How long the recognized text stays in Redis.
+    voice_transcribe_timeout: int = 60
+    bot_voice_wait: int = 90
+
     model_config = {"env_file": ".env", "extra": "ignore"}
 
 

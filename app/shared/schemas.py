@@ -119,3 +119,12 @@ class QuestionOut(BaseModel):
     video_ids: list[int] | None = None
     used: int | None = None
     total: int | None = None
+
+
+class VoiceCreated(BaseModel):
+    id: str
+
+
+class VoiceOut(BaseModel):
+    status: str
+    text: str | None = None

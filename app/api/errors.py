@@ -16,6 +16,8 @@ MESSAGES = {
     "daily_limit": "Daily limit of questions reached",
     "question_pending": "The previous question is not answered yet",
     "archive_empty": "There is nothing to ask about yet",
+    "voice_limit": "Hourly limit of voice messages reached",
+    "voice_too_large": "The voice message is too large",
     "invalid_url": "Not a supported TikTok video link",
     "host_not_allowed": "Link host is not allowed",
     "unresolved_link": "Link could not be resolved to a TikTok video",
