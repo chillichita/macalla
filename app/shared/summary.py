@@ -2,9 +2,13 @@
 
 import re
 
-SOURCE_LABELS = {"speech": "По речи", "description": "По описанию", "both": "По речи и описанию"}
+SOURCES = ("speech", "description", "both")
+SOURCE_LABELS = {
+    "ru": dict(zip(SOURCES, ("По речи", "По описанию", "По речи и описанию"))),
+    "uk": dict(zip(SOURCES, ("За мовленням", "За описом", "За мовленням і описом"))),
+}
 # SEARCH_EXPR in the models repeats this pattern in SQL.
-LABEL_PATTERN = "^(По речи и описанию|По речи|По описанию): "
+LABEL_PATTERN = "^(По речи и описанию|По речи|По описанию|За мовленням і описом|За мовленням|За описом): "
 
 
 def without_label(summary: str) -> str:

@@ -1,13 +1,17 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 FINAL_STATUSES = ("done", "error")
 STAGES = ("downloading", "transcribing", "summarizing", "retrying")
 PROCESSING_STATUSES = ("pending", "processing")
 Status = Literal["pending", "processing", "done", "error"]
 NOTE_MAX = 4000
+LANGUAGES = ("ru", "uk")
+# An unchosen setting reads as this one.
+DEFAULT_LANGUAGE = "uk"
+Language = Literal["ru", "uk"]
 ASK_MAX = 1000
 # This limits manual retries counted in videos.retry_count; the worker's automatic retries must not use that column.
 MAX_RETRIES = 3
@@ -52,6 +56,7 @@ class VideoOut(BaseModel):
     transcript: str | None = None
     ai_summary: str | None = None
     ai_title: str | None = None
+    original_language: str | None = None
     ai_tags: list[str] = []
     user_tags: list[str] = []
     user_note: str | None = None
@@ -128,3 +133,20 @@ class VoiceCreated(BaseModel):
 class VoiceOut(BaseModel):
     status: str
     text: str | None = None
+
+
+class SettingsOut(BaseModel):
+    language: str | None = None
+    summary_language: str | None = None
+
+
+class SettingsPatch(BaseModel):
+    language: Language | None = None
+    summary_language: Language | None = None
+
+    @model_validator(mode="after")
+    def _chosen(self):
+        # A setting can be changed but not cleared.
+        if not self.model_fields_set or any(getattr(self, name) is None for name in self.model_fields_set):
+            raise ValueError("nothing to change")
+        return self

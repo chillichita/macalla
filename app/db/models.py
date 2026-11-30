@@ -34,7 +34,8 @@ SEARCH_EXPR = (
     "(translate(coalesce(title, '') || ' ' || coalesce(ai_title, '') || ' ' || coalesce(author, '') || ' '"
     " || coalesce(transcript, '') || ' '"
     # The source label of a summary is left out, or a search for "speech" would find nearly every video.
-    " || regexp_replace(coalesce(ai_summary, ''), '^(По речи и описанию|По речи|По описанию): ', '') || ' '"
+    " || regexp_replace(coalesce(ai_summary, ''),"
+    " '^(По речи и описанию|По речи|По описанию|За мовленням і описом|За мовленням|За описом): ', '') || ' '"
     " || coalesce(user_note, ''),"
     " 'ёЁ’ʼ', 'еЕ'''''))"
 )
@@ -52,7 +53,9 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     transcription_preset: Mapped[str] = mapped_column(String, server_default="economy")
-    language: Mapped[str] = mapped_column(String, server_default="ru")
+    # Empty until chosen: the bot takes the language of Telegram on first contact.
+    language: Mapped[str | None] = mapped_column(String)
+    summary_language: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(**TS)
 
 
@@ -87,6 +90,8 @@ class Video(Base):
     transcript: Mapped[str | None] = mapped_column(Text)
     transcript_model: Mapped[str | None] = mapped_column(String)
     language: Mapped[str | None] = mapped_column(String)
+    # The language of the speech as the summary model names it; language above is Whisper's.
+    original_language: Mapped[str | None] = mapped_column(String)
     transcript_confidence: Mapped[float | None] = mapped_column(Float)
     ai_summary: Mapped[str | None] = mapped_column(Text)
     # A short title from the model, shown when the original one is only hashtags or empty.
