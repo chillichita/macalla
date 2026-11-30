@@ -68,7 +68,7 @@ class PipelineError(Exception):
 
 
 # NUL and lone surrogates break the database write and U+202E reorders shown text; U+200D stays because it joins emoji.
-def _clean_text(s: str | None) -> str | None:
+def clean_text(s: str | None) -> str | None:
     if not isinstance(s, str):
         return s
     return "".join(c for c in s if c in "\n\t\u200d" or unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
@@ -76,7 +76,7 @@ def _clean_text(s: str | None) -> str | None:
 
 def _line(v, limit: int):
     """Return the text cleaned, on one line and no longer than limit; other types come back for validation to refuse."""
-    return " ".join(_clean_text(v).split())[:limit].strip() if isinstance(v, str) else v
+    return " ".join(clean_text(v).split())[:limit].strip() if isinstance(v, str) else v
 
 
 # A bullet or a number in front of a point; "-5" and "1.5" have no space after the sign and stay.
@@ -246,7 +246,7 @@ def transcribe(audio: Path, duration: float | None = None) -> tuple[str, str | N
     return (text if len(text) >= MIN_TRANSCRIPT_CHARS else ""), language
 
 
-def _data(s: str) -> str:
+def as_data(s: str) -> str:
     # Data must not be able to close the tag that wraps it.
     return s.replace("</", "<\\/")
 
@@ -256,9 +256,9 @@ def summarize(transcript: str, meta: dict, existing_tags: list[str]) -> tuple[Su
     if not settings.anthropic_api_key:
         raise PipelineError("llm_error", retry=False)
     prompt = (
-        f"<metadata>\n{_data(json.dumps(meta, ensure_ascii=False))}\n</metadata>\n"
-        f"<existing_tags>\n{_data(', '.join(existing_tags))}\n</existing_tags>\n"
-        f"<transcript>\n{_data(transcript[: settings.llm_max_input_chars])}\n</transcript>"
+        f"<metadata>\n{as_data(json.dumps(meta, ensure_ascii=False))}\n</metadata>\n"
+        f"<existing_tags>\n{as_data(', '.join(existing_tags))}\n</existing_tags>\n"
+        f"<transcript>\n{as_data(transcript[: settings.llm_max_input_chars])}\n</transcript>"
     )
     resp = None
     try:
@@ -310,9 +310,9 @@ def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineRes
         transcript, language = transcribe(audio, info.get("duration"))
 
     duration = info.get("duration")
-    transcript = _clean_text(transcript)
+    transcript = clean_text(transcript)
     res = PipelineResult(
-        title=_clean_text(info.get("title")), author=_clean_text(info.get("uploader")),
+        title=clean_text(info.get("title")), author=clean_text(info.get("uploader")),
         duration_sec=round(duration) if isinstance(duration, (int, float)) else None,
         transcript=transcript, language=language, transcript_model=settings.whisper_model,
         summary=None, tags=[], no_speech=not transcript)
@@ -320,9 +320,9 @@ def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineRes
         on_transcript(res)
 
     # A lone surrogate would stop the SDK from encoding the request.
-    meta = {k: _clean_text(info.get(k)) for k in ("title", "uploader", "description", "tags", "duration")}
+    meta = {k: clean_text(info.get(k)) for k in ("title", "uploader", "description", "tags", "duration")}
     if isinstance(meta["tags"], list):
-        meta["tags"] = [_clean_text(t) for t in meta["tags"]]
+        meta["tags"] = [clean_text(t) for t in meta["tags"]]
     described = bool((meta["description"] or "").strip() or meta["tags"])
     if res.no_speech and not described:
         # With nothing to summarize the video still ends as done, so that the link is not lost.
