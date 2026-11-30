@@ -1,21 +1,42 @@
-MIT License
+Macalla Proprietary License
 
 Copyright (c) 2026 Pozhytkova Polina
+All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. No license is granted
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+The source code, documentation, texts and other original material in this
+repository (the "Project") belong to the copyright holder. Without the prior
+written permission of the copyright holder, nobody may copy, modify, merge,
+publish, distribute, sublicense, sell or otherwise commercially exploit the
+Project or any part of it, create derivative works from it, run it as a service
+for others, or present it or any part of it as their own work.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+2. Permission to evaluate
+
+Recruiters, employers, instructors and reviewers may view the Project, and may
+download, build and run it on their own computers, only to assess the work of
+its author. This permission is limited, may not be transferred, may be
+withdrawn at any time, and gives no other right to the Project.
+
+3. Hosting platforms
+
+Rights that the terms of a hosting platform give to its users, such as viewing
+and forking a public repository on GitHub, apply only to the extent those terms
+require and only within that platform.
+
+4. Third-party components
+
+Libraries, tools, images and models used by the Project belong to their owners
+and keep their own licenses. This license does not apply to them and does not
+limit the rights those licenses give.
+
+5. No warranty
+
+THE PROJECT IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING
+FROM OR IN CONNECTION WITH THE PROJECT OR ITS USE.
+
+To ask for permission, contact the copyright holder through GitHub.
