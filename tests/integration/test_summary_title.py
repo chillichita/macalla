@@ -105,6 +105,7 @@ def test_process_video_event_carries_the_stored_code(db, rd, monkeypatch, flags,
 def test_process_video_with_model_answer_stores_the_built_summary_and_title(db, rd, env):
     env.llm_content = [answer(points=["Свёклу запечь", "Добавить уксус"])]
     vid = db.video()
+    db.sql("update users set summary_language='ru'")
 
     go(vid)
 
@@ -116,6 +117,7 @@ def test_process_video_with_model_answer_stores_the_built_summary_and_title(db, 
 def test_process_video_with_unclear_speech_answer_stores_the_description_summary_and_code(db, rd, env):
     env.llm_content = [answer(speech_unclear=True)]
     vid = db.video()
+    db.sql("update users set summary_language='ru'")
 
     go(vid)
 

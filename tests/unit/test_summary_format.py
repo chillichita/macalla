@@ -9,7 +9,7 @@ from unit import test_worker_pipeline as wp
 env = wp.env
 
 MISSING = object()
-FIELDS = {"summary", "points", "source", "title", "speech_unclear", "tags"}
+FIELDS = {"summary", "points", "source", "title", "speech_unclear", "tags", "original_language"}
 SPEECH, DESCRIPTION, BOTH = "По речи: ", "По описанию: ", "По речи и описанию: "
 PREFIXES = {"speech": SPEECH, "description": DESCRIPTION, "both": BOTH}
 

@@ -1,7 +1,6 @@
 """Migration 0008: the questions table."""
 
 from alembic import command
-from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
 from integration.test_db_migration_0006 import clear
@@ -36,10 +35,6 @@ def add_user(c, tg: int) -> int:
 def add_question(c, user_id: int) -> int:
     q = "insert into questions(user_id, question, status) values (:u, 'вопрос', 'pending') returning id"
     return c.execute(text(q), {"u": user_id}).scalar_one()
-
-
-def test_head_is_0008(cfg):
-    assert ScriptDirectory.from_config(cfg).get_current_head() == "0008"
 
 
 def test_migration_0008_creates_the_questions_table_with_the_planned_types(engine):

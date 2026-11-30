@@ -173,6 +173,12 @@ class Api:
         items = [copy.deepcopy(v) for v in items if self.owner[v["id"]] == tg]
         return {"items": items[offset : offset + limit], "total": len(items)}
 
+    async def get_settings(self, tg):
+        return {"language": "ru", "summary_language": "ru"}
+
+    async def patch_settings(self, tg, **fields):
+        return {"language": "ru", "summary_language": "ru", **fields}
+
     async def get_video(self, tg, vid):
         await self._call("get_video", tg, vid)
         return copy.deepcopy(self._own(tg, vid))

@@ -14,11 +14,11 @@ def test_tables_and_columns():
     assert {
         "id", "user_id", "url_hash", "url", "source", "source_channel", "import_batch_id", "status",
         "error_reason", "retry_count", "title", "author", "duration_sec", "transcript", "transcript_model",
-        "language", "transcript_confidence", "ai_summary", "ai_title", "user_note", "edited_by_user", "created_at", "updated_at",
+        "language", "original_language", "transcript_confidence", "ai_summary", "ai_title", "user_note", "edited_by_user", "created_at", "updated_at",
         "notified_at",
         "llm_input_tokens", "llm_output_tokens",
     } == set(T["videos"].c.keys())
-    assert {"id", "telegram_id", "transcription_preset", "language", "created_at"} == set(T["users"].c.keys())
+    assert {"id", "telegram_id", "transcription_preset", "language", "summary_language", "created_at"} == set(T["users"].c.keys())
     assert {"id", "user_id", "name"} == set(T["tags"].c.keys())
     assert {"video_id", "tag_id", "origin", "removed"} == set(T["video_tags"].c.keys())
 
@@ -51,7 +51,7 @@ def test_check_constraints():
 
 def test_types_and_defaults():
     assert isinstance(T["users"].c.telegram_id.type, BigInteger)
-    assert "ru" in str(T["users"].c.language.server_default.arg)
+    assert T["users"].c.language.nullable and T["users"].c.language.server_default is None
     for t in T.values():
         for col in t.c:
             if isinstance(col.type, DateTime):

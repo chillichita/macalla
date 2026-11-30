@@ -73,6 +73,9 @@ class FakeApi:
     def names(self, name):
         return [c for c in self.calls if c[0] == name]
 
+    async def get_settings(self, telegram_id):
+        return {"language": "ru", "summary_language": "ru"}
+
     async def get_video(self, telegram_id, video_id):
         self.calls.append(("get_video", telegram_id, video_id))
         if video_id in self.get_errors:

@@ -211,7 +211,8 @@ def test_menu_has_the_ask_command_once(h):
 def test_menu_keeps_all_the_older_commands(h):
     commands = {name for name, _ in h.tg.menu}
 
-    assert commands == {"start", "search", "ask", "archive", "tags", "errors", "note", "tag", "delete", "retry", "help"}
+    assert commands == {"start", "search", "ask", "archive", "tags", "errors", "note", "tag", "delete", "retry", "help",
+                        "language"}
 
 
 def test_help_explains_the_ask_command(h):
