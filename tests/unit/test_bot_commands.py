@@ -141,7 +141,7 @@ def test_search_reply_has_ids_and_shown_counter_and_result_buttons():
     assert "#1" in text and "#2" in text
     assert "Показано 1–2 из 12" in text
     kb = msg.fake_bot.edit_message_text.await_args.kwargs["reply_markup"]
-    assert [[b.text for b in row] for row in kb.inline_keyboard] == [["#1", "#2"], ["Ещё ▶"]]
+    assert [[b.text for b in row] for row in kb.inline_keyboard] == [["#1", "#2"], ["Ещё ▶"], ["Спросить архив"]]
 
 
 @pytest.mark.parametrize("args", [None, "", "   "])

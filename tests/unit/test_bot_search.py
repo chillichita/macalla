@@ -43,6 +43,7 @@ HELP = "\n".join([
     "/start — приветствие и что умеет бот",
     "/search — открыть поиск",
     "/search борщ — сразу искать «борщ»",
+    "/ask вопрос — отвечу на вопрос по вашим резюме и заметкам и назову номера видео (поиск только находит видео)",
     "/archive — все видео",
     "/errors — видео, которые не обработались",
     "/tags — видео по тегам",
@@ -94,7 +95,7 @@ def test_on_text_search_shows_the_results_and_remembers_the_page():
 
     (m,) = w.say("борщ")
 
-    assert header(w, m.id) == "По запросу «борщ»: 1" and w.rows(m.id) == [["#4"]]
+    assert header(w, m.id) == "По запросу «борщ»: 1" and w.rows(m.id) == [["#4"], ["Спросить архив"]]
     assert w.results_state() == {"q": "борщ", "offset": 0, "errors": False}
     assert w.mode() is None
 
@@ -139,7 +140,7 @@ def test_on_text_search_without_matches_says_nothing_found():
 
     (m,) = w.say("уха")
 
-    assert w.text(m.id) == NOTHING and w.rows(m.id) == []
+    assert w.text(m.id) == NOTHING and w.rows(m.id) == [["Спросить архив"]]
 
 
 def test_on_text_search_during_a_server_failure_says_the_service_is_unavailable():
@@ -283,7 +284,7 @@ def test_search_word_button_without_matches_says_nothing_found():
 
     w.tap(m.id, "Искать «спасибо»")
 
-    assert w.text(m.id) == NOTHING and w.rows(m.id) == []
+    assert w.text(m.id) == NOTHING and w.rows(m.id) == [["Спросить архив"]]
 
 
 def test_search_word_button_asks_only_for_the_current_users_videos():

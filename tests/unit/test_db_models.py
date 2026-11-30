@@ -60,8 +60,8 @@ def test_types_and_defaults():
 
 def test_foreign_keys_cascade():
     fks = [fk for t in T.values() for fk in t.foreign_keys]
-    # The four are videos.user_id, tags.user_id and both video_tags columns.
-    assert len(fks) == 4
+    # The five are videos.user_id, tags.user_id, questions.user_id and both video_tags columns.
+    assert len(fks) == 5
     assert all(fk.ondelete == "CASCADE" for fk in fks)
 
 

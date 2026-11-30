@@ -51,15 +51,15 @@ def mentions(n) -> list[dict]:
 
 
 @pytest.mark.parametrize(
-    "name,args,head",
-    [("archive", None, [ALL]), ("errors", None, [ERRORS]), ("search", "видео", [])],
+    "name,args,head,tail",
+    [("archive", None, [ALL], []), ("errors", None, [ERRORS], []), ("search", "видео", [], [["Спросить архив"]])],
 )
-def test_results_buttons_are_one_row_of_numbers(name, args, head):
+def test_results_buttons_are_one_row_of_numbers(name, args, head, tail):
     w = B(*numbered(3, status="error", error_reason="llm_error"))
 
     m = w.show(name, args)
 
-    assert w.rows(m.id) == [*head, numbers(1, 2, 3)]
+    assert w.rows(m.id) == [*head, numbers(1, 2, 3), *tail]
 
 
 def test_results_of_a_full_page_fit_five_numbers_in_one_row():

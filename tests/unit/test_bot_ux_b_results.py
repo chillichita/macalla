@@ -78,7 +78,7 @@ def test_search_results_have_no_filter_row():
 
     m = w.show("search", "видео")
 
-    assert w.rows(m.id) == [["#1", "#2"]]
+    assert w.rows(m.id) == [["#1", "#2"], ["Спросить архив"]]
 
 
 def test_errors_filter_lists_only_failed_videos_with_its_header():

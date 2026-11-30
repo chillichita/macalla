@@ -174,7 +174,7 @@ def test_search_results_of_an_api_without_the_new_fields_are_shown_without_extra
 
     (m,) = w.say("борщ")
 
-    assert w.rows(m.id) == [["#4"]]
+    assert w.rows(m.id) == [["#4"], ["Спросить архив"]]
     assert TRUNCATED not in w.text(m.id) and PARTIAL not in w.text(m.id)
 
 
@@ -184,7 +184,7 @@ def test_search_without_matches_in_a_filled_archive_suggests_a_word_or_a_link():
 
     m = searched(w, "уха")
 
-    assert w.text(m) == NOTHING and w.rows(m) == []
+    assert w.text(m) == NOTHING and w.rows(m) == [["Спросить архив"]]
 
 
 @pytest.mark.parametrize("way", ["text", "command"])
@@ -204,7 +204,7 @@ def test_tag_buttons_come_last_one_per_row(way):
     m = searched(w, "суп") if way == "text" else w.show("search", "суп").id
 
     labels = [only("суп", 4), only("супчик", 2), only("суп дня", 1)]
-    assert w.rows(m) == [["#1", "#2"], *[[x] for x in labels]]
+    assert w.rows(m) == [["#1", "#2"], *[[x] for x in labels], ["Спросить архив"]]
     assert [(w.data(m, x).a, w.data(m, x).i) for x in labels] == [("st", 0), ("st", 1), ("st", 2)]
 
 
@@ -225,7 +225,7 @@ def test_results_without_matching_tags_have_no_tag_buttons():
 
     m = searched(w)
 
-    assert w.rows(m) == [["#4"]]
+    assert w.rows(m) == [["#4"], ["Спросить архив"]]
 
 
 def test_tag_button_label_of_exactly_40_characters_is_not_cut():
@@ -235,7 +235,7 @@ def test_tag_button_label_of_exactly_40_characters_is_not_cut():
 
     m = searched(w)
 
-    assert len(only(name, 4)) == 40 and w.rows(m)[-1] == [only(name, 4)]
+    assert len(only(name, 4)) == 40 and w.rows(m)[-2] == [only(name, 4)]
 
 
 @pytest.mark.parametrize("name", ["я" * 20, "я" * 32])
@@ -245,7 +245,7 @@ def test_tag_button_label_of_a_long_tag_cuts_only_the_tag(name):
 
     m = searched(w)
 
-    (label,) = w.rows(m)[-1]
+    (label,) = w.rows(m)[-2]
     assert len(label) <= 40
     assert label.startswith("Только с тегом «я") and label.endswith("» (12345)")
 
@@ -255,7 +255,7 @@ def test_cut_tag_button_still_opens_the_list_of_the_full_tag():
     w = S(video(user_tags=[name]))
     w.api.extra["tags"] = tags((name, 1))
     m = searched(w)
-    (label,) = w.rows(m)[-1]
+    (label,) = w.rows(m)[-2]
 
     w.tap(m, label)
 
@@ -323,7 +323,7 @@ def test_back_to_search_restores_the_query_and_its_page():
 
     assert result.new == [] and shown(w, m)[0] == "По запросу «борщ»: 12"
     assert w.api.searched[-1] == (ALLOWED, "борщ", 5)
-    assert w.rows(m)[-2:] == [[only("суп", 12)], [only("борщ", 12)]]
+    assert w.rows(m)[-3:-1] == [[only("суп", 12)], [only("борщ", 12)]]
     assert w.results_state() == {"q": "борщ", "offset": 5, "errors": False}
 
 

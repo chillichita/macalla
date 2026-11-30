@@ -3,8 +3,8 @@ import re
 import pytest
 from conftest import read
 
-SERVICES = ["postgres", "redis", "api", "worker", "bot"]
-APP_SERVICES = ["api", "worker", "bot"]
+SERVICES = ["postgres", "redis", "api", "worker", "bot", "fast-worker"]
+APP_SERVICES = ["api", "worker", "bot", "fast-worker"]
 
 
 def svc(compose, name):
@@ -15,7 +15,7 @@ def env(compose, name):
     return svc(compose, name).get("environment", {})
 
 
-def test_all_five_services_present(compose):
+def test_all_six_services_present(compose):
     assert sorted(compose["services"]) == sorted(SERVICES)
 
 

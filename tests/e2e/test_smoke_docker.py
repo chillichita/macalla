@@ -7,7 +7,7 @@ import urllib.request
 import pytest
 from conftest import ROOT
 
-CORE = ["postgres", "redis", "api", "worker"]
+CORE = ["postgres", "redis", "api", "worker", "fast-worker"]
 
 
 def dc(*args, files=("docker-compose.yml",), check=True):

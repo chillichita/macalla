@@ -2,7 +2,6 @@
 
 import pytest
 from alembic import command
-from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
 from integration.test_db_migration_0006 import clear, index_def, search_expr
@@ -22,10 +21,6 @@ def insert(engine, **cols) -> None:
         cols.update(url_hash="7" * 64, url="u")
         names, values = ", ".join(cols), ", ".join(f":{k}" for k in cols)
         c.execute(text(f"insert into videos({names}) values ({values})"), cols)
-
-
-def test_head_is_0007(cfg):
-    assert ScriptDirectory.from_config(cfg).get_current_head() == "0007"
 
 
 def test_migration_0007_adds_ai_title_nullable_without_default_and_downgrade_drops_it(cfg, engine):
