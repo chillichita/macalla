@@ -26,16 +26,15 @@ from aiogram.types import (
     Venue,
     Video,
     VideoNote,
-    Voice,
 )
 from bot_support import ALLOWED, STRANGER, make_video
 
 from unit.test_bot_ux_a_base import TT, patch_settings
 from unit.test_bot_wiring import NOW, button, feed, msg, setup
 
-HINT = "Я понимаю ссылки TikTok и слова для поиска. Пришлите ссылку или напишите слово."
+HINT = "Я понимаю ссылки TikTok, слова для поиска и голосовые. Пришлите ссылку, напишите или скажите слово."
 WAITING = {
-    kind: f"Жду {what} для #4. Напишите его сообщением или нажмите «Отмена» выше."
+    kind: f"Жду {what} для #4. Напишите или скажите его, либо нажмите «Отмена» выше."
     for kind, what in (("note", "текст заметки"), ("tag", "тег"))
 }
 OPENER = {"note": "m:nt:4:0", "tag": "m:ta:4:0"}
@@ -45,7 +44,6 @@ FILE = {"file_id": "f", "file_unique_id": "u"}
 PHOTO = [PhotoSize(**FILE, width=1, height=1)]
 PLACE = Location(latitude=0.0, longitude=0.0)
 MEDIA = {
-    "voice": {"voice": Voice(**FILE, duration=1)},
     "video": {"video": Video(**FILE, width=1, height=1, duration=1)},
     "document": {"document": Document(**FILE)},
     "sticker": {
@@ -175,12 +173,12 @@ def test_service_message_gets_no_answer(extra):
 def test_media_from_a_stranger_or_a_group_gets_no_answer(who):
     dp, bot, api, calls = dispatcher()
 
-    feed(dp, bot, media("voice", **who))
+    feed(dp, bot, media("sticker", **who))
 
     assert calls == [] and api.post_link.await_count == 0
 
 
-@pytest.mark.parametrize("media_kind", ["voice", "photo", "sticker", "document"])
+@pytest.mark.parametrize("media_kind", ["photo", "sticker", "document"])
 @pytest.mark.parametrize("kind", ["note", "tag"])
 def test_media_during_an_input_says_the_bot_waits_for_text_and_offers_the_video(kind, media_kind):
     dp, bot, api, calls = dispatcher()
@@ -197,7 +195,7 @@ def test_media_during_an_input_says_the_bot_waits_for_text_and_offers_the_video(
 def test_media_during_an_input_keeps_it_open_for_the_text(kind):
     dp, bot, api, calls = dispatcher()
 
-    feed(dp, bot, button(OPENER[kind]), media("voice", mid=3), msg("мойтекст", mid=4))
+    feed(dp, bot, button(OPENER[kind]), media("sticker", mid=3), msg("мойтекст", mid=4))
 
     assert getattr(api, METHOD[kind]).await_count == 1
     assert not any(isinstance(c, EditMessageText) and "отменено" in c.text for c in calls)

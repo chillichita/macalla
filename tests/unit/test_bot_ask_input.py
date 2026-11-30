@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from aiogram.types import Location, Voice
+from aiogram.types import Location
 from bot_support import ALLOWED
 
 from unit.test_bot_ask_base import (
@@ -24,7 +24,6 @@ from unit.test_bot_ux_a_base import OTHER, TT, link, video
 
 NOTE_CANCELLED = "Заметка не сохранена: отменено."
 MEDIA = {
-    "voice": {"voice": Voice(file_id="f", file_unique_id="u", duration=3)},
     "location": {"location": Location(latitude=1.0, longitude=2.0)},
 }
 
@@ -231,7 +230,7 @@ def test_ask_non_text_after_a_lost_timeout_gets_the_timeout_notice(h, monkeypatc
     prompted(h)
     later(monkeypatch)
 
-    new = h.send(**MEDIA["voice"])
+    new = h.send(**MEDIA["location"])
 
     assert [h.lines(m.id) for m in new] == [[TIMED_OUT]]
     assert h.rows(new[0].id) == [[WRITE_AGAIN]]

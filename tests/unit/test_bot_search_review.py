@@ -102,7 +102,7 @@ def test_media_after_a_lost_timeout_gets_the_timeout_notice(kind):
         await state.update_data(mode={**mode, "deadline": time.time() - 1})
 
     asyncio.run(expire())
-    feed(dp, bot, media("voice", mid=3))
+    feed(dp, bot, media("sticker", mid=3))
 
     assert "время ожидания вышло" in texts(calls)[-1]
     answer = [c for c in calls if getattr(c, "text", None) == texts(calls)[-1]][-1]
@@ -160,6 +160,6 @@ def test_album_is_forgotten_when_taking_its_link_fails(monkeypatch):
 def test_search_text_through_the_dispatcher_still_works_after_a_media_message():
     dp, bot, api, calls = dispatcher()
 
-    feed(dp, bot, media("voice"), msg("борщ", mid=2))
+    feed(dp, bot, media("sticker"), msg("борщ", mid=2))
 
     assert api.search.await_count == 1
