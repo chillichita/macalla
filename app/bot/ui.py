@@ -17,7 +17,6 @@ from app.bot.api_client import BotApiError
 from app.bot.links import MAX_LINKS
 from app.bot.messages import (
     CARD_MAX,
-    DEFAULT_LANG,
     Raw,
     can_retry,
     card_text,
@@ -25,11 +24,13 @@ from app.bot.messages import (
     display_title,
     esc,
     hashtag,
+    lang,
     t,
     tag_names,
     tg_len,
 )
 from app.config import settings
+from app.shared.schemas import LANGUAGES
 from app.shared.summary import without_label
 
 log = logging.getLogger("macalla.bot")
@@ -39,9 +40,11 @@ LABEL_MAX = 20
 # Remembered note screens, cards and result messages per user, the oldest dropped first.
 MAX_VIEWS = 10
 # The bottom buttons send their label as an ordinary text message.
-MENU_ARCHIVE, MENU_TAGS = t(DEFAULT_LANG, "btn_archive"), t(DEFAULT_LANG, "btn_by_tags")
+# A keyboard in the chat may be in the other language, so both are understood.
+MENU_ARCHIVE = tuple(t(code, "btn_archive") for code in LANGUAGES)
+MENU_TAGS = tuple(t(code, "btn_by_tags") for code in LANGUAGES)
 # A keyboard sent by an earlier version stays in the chat with this button until a new one replaces it.
-MENU_FIND = t(DEFAULT_LANG, "btn_find")
+MENU_FIND = tuple(t(code, "btn_find") for code in LANGUAGES)
 # The position of a prompt here is the "i" of the "write again" button.
 ASKS = ("note_ask", "note_append", "note_replace", "tag_ask", "ask_ask")
 # The position is the "i" of the Cancel button; the first three are what buttons already in chats carry.
@@ -62,7 +65,7 @@ def button(text: str, **cb) -> Btn:
 
 
 def text_button(key: str, **cb) -> Btn:
-    return button(t(DEFAULT_LANG, key), **cb)
+    return button(t(lang(), key), **cb)
 
 
 def keyboard(*rows: list[Btn]) -> InlineKeyboardMarkup:
@@ -71,11 +74,11 @@ def keyboard(*rows: list[Btn]) -> InlineKeyboardMarkup:
 
 def card_kb(v: dict, *, back: bool = False) -> InlineKeyboardMarkup:
     vid, status = v["id"], v.get("status")
-    tiktok = [Btn(text=t(DEFAULT_LANG, "btn_tiktok"), url=v["url"])] if v.get("url") else []
+    tiktok = [Btn(text=t(lang(), "btn_tiktok"), url=v["url"])] if v.get("url") else []
     if status == "done":
         rows = [
             ([text_button("btn_text", a="tv", v=vid)] if v.get("transcript") else []) + tiktok,
-            [button(t(DEFAULT_LANG, "btn_tags", n=len(tag_names(v))), a="tg", v=vid), text_button("btn_note", a="nt", v=vid)],
+            [button(t(lang(), "btn_tags", n=len(tag_names(v))), a="tg", v=vid), text_button("btn_note", a="nt", v=vid)],
             [text_button("btn_delete", a="dl", v=vid)],
         ]
     elif status == "error":
@@ -87,8 +90,8 @@ def card_kb(v: dict, *, back: bool = False) -> InlineKeyboardMarkup:
 
 def tags_text(v: dict) -> str:
     names = tag_names(v)
-    tags = " ".join(esc(hashtag(x)) for x in names) if names else t(DEFAULT_LANG, "tags_empty")
-    return t(DEFAULT_LANG, "tags_screen", id=v["id"], tags=Raw(tags))
+    tags = " ".join(esc(hashtag(x)) for x in names) if names else t(lang(), "tags_empty")
+    return t(lang(), "tags_screen", id=v["id"], tags=Raw(tags))
 
 
 def tags_kb(v: dict) -> InlineKeyboardMarkup:
@@ -98,8 +101,8 @@ def tags_kb(v: dict) -> InlineKeyboardMarkup:
 
 
 def _tag_label(key: str, name: str) -> str:
-    room = LABEL_MAX - len(t(DEFAULT_LANG, key, tag=""))
-    return t(DEFAULT_LANG, key, tag=Raw(cut(name, room, rstrip=False)))
+    room = LABEL_MAX - len(t(lang(), key, tag=""))
+    return t(lang(), key, tag=Raw(cut(name, room, rstrip=False)))
 
 
 def remove_kb(vid: int, names: list[str], active: set[str], removed: int | None = None) -> InlineKeyboardMarkup:
@@ -118,18 +121,18 @@ def _head_utf16(text: str, n: int) -> str:
 
 
 def note_overflows(v: dict) -> bool:
-    caption = t(DEFAULT_LANG, "note_caption", id=v["id"])
+    caption = t(lang(), "note_caption", id=v["id"])
     return tg_len(caption) + 1 + tg_len(v.get("user_note") or "") > CARD_MAX
 
 
 def note_text(v: dict) -> str:
     note, vid = v.get("user_note"), v["id"]
     if not note:
-        return t(DEFAULT_LANG, "note_screen_empty", id=vid)
+        return t(lang(), "note_screen_empty", id=vid)
     if note_overflows(v):
-        room = CARD_MAX - tg_len(t(DEFAULT_LANG, "note_caption", id=vid)) - 2
+        room = CARD_MAX - tg_len(t(lang(), "note_caption", id=vid)) - 2
         note = _head_utf16(note, room) + "…"
-    return t(DEFAULT_LANG, "note_screen", id=vid, note=note)
+    return t(lang(), "note_screen", id=vid, note=note)
 
 
 def note_kb(v: dict) -> InlineKeyboardMarkup:
@@ -142,7 +145,7 @@ def note_kb(v: dict) -> InlineKeyboardMarkup:
 
 
 def _to_video(vid: int) -> list[Btn]:
-    return [button(t(DEFAULT_LANG, "btn_to_video", id=vid), a="kv", v=vid)]
+    return [button(t(lang(), "btn_to_video", id=vid), a="kv", v=vid)]
 
 
 def video_kb(vid: int) -> InlineKeyboardMarkup | None:
@@ -164,22 +167,22 @@ def cancel_kb(vid: int, ask: str) -> InlineKeyboardMarkup:
 
 
 def delete_kb(vid: int) -> InlineKeyboardMarkup:
-    danger = Btn(text=t(DEFAULT_LANG, "btn_delete"), callback_data=Cb(a="dy", v=vid).pack(), style="danger")
+    danger = Btn(text=t(lang(), "btn_delete"), callback_data=Cb(a="dy", v=vid).pack(), style="danger")
     return keyboard([text_button("btn_cancel", a="dn", v=vid), danger])
 
 
 def reply_kb() -> ReplyKeyboardMarkup:
-    row = [KeyboardButton(text=MENU_ARCHIVE), KeyboardButton(text=MENU_TAGS)]
+    row = [KeyboardButton(text=t(lang(), "btn_archive")), KeyboardButton(text=t(lang(), "btn_by_tags"))]
     return ReplyKeyboardMarkup(keyboard=[row], resize_keyboard=True, is_persistent=True,
-                               input_field_placeholder=t(DEFAULT_LANG, "input_placeholder"))
+                               input_field_placeholder=t(lang(), "input_placeholder"))
 
 
 async def send_help(message: Message) -> None:
-    await message.answer(t(DEFAULT_LANG, "help"), reply_markup=reply_kb())
+    await message.answer(t(lang(), "help"), reply_markup=reply_kb())
 
 
 def search_word_kb(i: int, word: str) -> InlineKeyboardMarkup:
-    return keyboard([button(t(DEFAULT_LANG, "label_search_word", word=Raw(word)), a="sw", i=i)])
+    return keyboard([button(t(lang(), "label_search_word", word=Raw(word)), a="sw", i=i)])
 
 
 def gone_kb(back: bool) -> InlineKeyboardMarkup:
@@ -192,46 +195,46 @@ def numbers_kb(ids: list[int]) -> InlineKeyboardMarkup | None:
 
 
 def home_text(total: int) -> str:
-    meta = t(DEFAULT_LANG, "home_meta", n=total) if total else t(DEFAULT_LANG, "home_meta_empty")
-    return t(DEFAULT_LANG, "start", max=MAX_LINKS, meta=Raw(meta))
+    meta = t(lang(), "home_meta", n=total) if total else t(lang(), "home_meta_empty")
+    return t(lang(), "start", max=MAX_LINKS, meta=Raw(meta))
 
 
 def find_text() -> str:
-    return t(DEFAULT_LANG, "find_prompt") + "\n" + t(DEFAULT_LANG, "find_meta")
+    return t(lang(), "find_prompt") + "\n" + t(lang(), "find_meta")
 
 
 def delete_text(v: dict) -> str:
     summary = without_label(v.get("ai_summary") or "")
-    preview = cut(summary or display_title(DEFAULT_LANG, v) or "", 90, collapse=True)
+    preview = cut(summary or display_title(lang(), v) or "", 90, collapse=True)
     n = len(v.get("ai_tags") or []) + len(v.get("user_tags") or [])
-    return t(DEFAULT_LANG, "delete_preview", id=v["id"], preview=preview, tags=n,
-             note=Raw(t(DEFAULT_LANG, "note_yes" if v.get("user_note") else "note_no")))
+    return t(lang(), "delete_preview", id=v["id"], preview=preview, tags=n,
+             note=Raw(t(lang(), "note_yes" if v.get("user_note") else "note_no")))
 
 
 def not_ready(v: dict) -> str | None:
     """Return why a note or tags cannot be changed yet; an early change would switch off the automatic tags."""
     if v.get("status") == "done":
         return None
-    return t(DEFAULT_LANG, "cmd_not_ready_error" if v.get("status") == "error" else "cmd_not_ready", id=v["id"])
+    return t(lang(), "cmd_not_ready_error" if v.get("status") == "error" else "cmd_not_ready", id=v["id"])
 
 
 def error_text(e: BotApiError, vid: int = 0) -> str:
     """Return the answer to a failed button or command; link intake has its own texts."""
     if e.code == "not_found":
-        return t(DEFAULT_LANG, "cmd_not_found", id=vid)
+        return t(lang(), "cmd_not_found", id=vid)
     if e.code == "retry_limit":
-        return t(DEFAULT_LANG, "toast_retry_limit")
+        return t(lang(), "toast_retry_limit")
     if e.code == "not_retryable":
-        return t(DEFAULT_LANG, "cmd_not_retryable", id=vid)
+        return t(lang(), "cmd_not_retryable", id=vid)
     if e.code in ("invalid_tags", "empty_patch"):
-        return t(DEFAULT_LANG, "cmd_invalid_tags")
+        return t(lang(), "cmd_invalid_tags")
     if e.code == "invalid_request":
-        return t(DEFAULT_LANG, "cmd_bad_query")
+        return t(lang(), "cmd_bad_query")
     if e.status == 429 or e.code == "rate_limited":
-        return t(DEFAULT_LANG, "cmd_rate_limited", seconds=e.retry_after or 60)
+        return t(lang(), "cmd_rate_limited", seconds=e.retry_after or 60)
     if e.status == 0 or e.status >= 500 or e.code in UNAVAILABLE:
-        return t(DEFAULT_LANG, "err_retry")
-    return t(DEFAULT_LANG, "err_internal")
+        return t(lang(), "err_retry")
+    return t(lang(), "err_internal")
 
 
 async def guard(message: Message, coro, vid: int = 0) -> None:
@@ -243,7 +246,7 @@ async def guard(message: Message, coro, vid: int = 0) -> None:
         await message.answer(error_text(e, vid), reply_markup=video_kb(vid) if e.code == "not_retryable" else None)
     except Exception as e:
         log.error("command crashed: %s", type(e).__name__)
-        await message.answer(t(DEFAULT_LANG, "err_internal"))
+        await message.answer(t(lang(), "err_internal"))
 
 
 def progress_bar(k: int, n: int, width: int = 7) -> str:
@@ -307,7 +310,7 @@ async def report(message: Message, bot, status: Message | None, text: str, marku
 
 
 async def show_card(bot, chat: int, msg: int, v: dict, *, back=False) -> None:
-    await edit(bot, chat, msg, card_text(DEFAULT_LANG, v), card_kb(v, back=back))
+    await edit(bot, chat, msg, card_text(lang(), v), card_kb(v, back=back))
 
 
 async def _views(state: FSMContext) -> dict:
@@ -337,7 +340,7 @@ async def redraw_view(bot, state: FSMContext, v: dict) -> None:
         await try_edit(bot, chat, msg, note_text(v), note_kb(v))
     else:
         back = await from_results(state, chat, msg)
-        await try_edit(bot, chat, msg, card_text(DEFAULT_LANG, v), card_kb(v, back=back))
+        await try_edit(bot, chat, msg, card_text(lang(), v), card_kb(v, back=back))
 
 
 # A message that has shown results keeps its way back while it shows a card or the deleted notice.

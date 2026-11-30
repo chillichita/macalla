@@ -1,5 +1,6 @@
 import json
 
+from app.bot.messages import lang
 from app.config import settings
 
 # A batch task that dies leaves its keys for at most this long, then the sweep sends plain cards.
@@ -69,7 +70,12 @@ class Store:
         raw = await self._r.getdel(f"macalla:bot:voice:phrase:{chat_id}:{message_id}")
         return json.loads(raw) if raw else None
 
+    async def get_lang(self, chat_id: int) -> str | None:
+        return await self._r.get(f"macalla:bot:lang:{chat_id}")
+
     async def add_waiting(self, chat_id: int, message_id: int) -> None:
+        # A restart closes this message outside any update, so its language is kept too.
+        await self._r.set(f"macalla:bot:lang:{chat_id}", lang(), ex=PREV_NOTE_TTL)
         await self._r.sadd(VOICE_WAITING, f"{chat_id}:{message_id}")
         await self._r.expire(VOICE_WAITING, PREV_NOTE_TTL)
 

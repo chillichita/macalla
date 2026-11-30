@@ -15,7 +15,13 @@ from aiogram.types import Message
 from app.bot import ask, results, ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import extract_links
-from app.bot.messages import DEFAULT_LANG, Raw, esc, plural, t
+from app.bot.messages import (
+    Raw,
+    esc,
+    lang,
+    plural,
+    t,
+)
 from app.config import settings
 from app.shared.schemas import ASK_MAX, NOTE_MAX
 from app.shared.tags import normalize_tags
@@ -76,14 +82,14 @@ async def start_mode(bot, state: FSMContext, kind: str, vid: int, chat: int, msg
 
 
 def _prompt_head(kind: str, vid: int, ask: str | None) -> str:
-    return t(DEFAULT_LANG, ask or f"{kind}_ask", id=vid)
+    return t(lang(), ask or f"{kind}_ask", id=vid)
 
 
 async def start_input(message: Message, bot, state: FSMContext, kind: str, vid: int, ask: str,
                       ref: tuple[int, int] | None = None) -> None:
     """Send the prompt for a note, tag or question text and wait for it; a question has no video, so vid is 0."""
     minutes = max(1, math.ceil(getattr(settings, TIMEOUT[kind]) / 60))
-    wait = t(DEFAULT_LANG, "mode_wait", n=minutes, word=plural(minutes, t(DEFAULT_LANG, "plural_minute")))
+    wait = t(lang(), "mode_wait", n=minutes, word=plural(minutes, t(lang(), "plural_minute")))
     # A double tap runs two of these at once, and the second must close the first one's prompt.
     async with user_lock(state, "prompt"):
         sent = await message.answer(f"{_prompt_head(kind, vid, ask)}\n{wait}", reply_markup=ui.cancel_kb(vid, ask))
@@ -98,7 +104,7 @@ async def close_prompt(bot, m: dict, key: str | None = None) -> None:
         await ui.edit_markup(bot, m["chat"], m["msg"], None)
         return
     vid = m["vid"]
-    text = t(DEFAULT_LANG, key, id=vid) if key else _prompt_head(m["kind"], vid, m.get("ask"))
+    text = t(lang(), key, id=vid) if key else _prompt_head(m["kind"], vid, m.get("ask"))
     markup = None
     if key:
         expired = key.endswith("_timeout")
@@ -139,7 +145,7 @@ async def _expire(bot, state: FSMContext, token: int, seconds: float) -> None:
 async def _searching(message: Message, state: FSMContext) -> Message:
     """End any wait mode and send the message that a list will replace."""
     await end_mode(state)
-    return await message.answer(t(DEFAULT_LANG, "searching"))
+    return await message.answer(t(lang(), "searching"))
 
 
 async def open_tag_index(message: Message, api: ApiClient, state: FSMContext, bot) -> None:
@@ -166,7 +172,7 @@ async def expire_input(message: Message, bot, state: FSMContext, m: dict) -> Non
     # A message with a link is taken as a video, which is answer enough.
     if not extract_links(message.text or message.caption or "", message.entities or message.caption_entities):
         again = ui.again_kb(m["vid"], m.get("ask") or f"{kind}_ask")
-        await ui.try_answer(message, t(DEFAULT_LANG, f"{kind}_timeout"), again)
+        await ui.try_answer(message, t(lang(), f"{kind}_timeout"), again)
 
 
 async def remember_note(store, tg: int, vid: int, old: str | None) -> int | None:
@@ -200,19 +206,19 @@ async def _write_note(api: ApiClient, store, tg: int, m: dict, text: str):
     if m.get("op") == "append" and old:
         room = max(NOTE_MAX - len(old) - 1, 0)
         if len(note) > room:
-            raise _Refused(t(DEFAULT_LANG, "note_no_room", n=room, word=plural(room, t(DEFAULT_LANG, "plural_char"))))
+            raise _Refused(t(lang(), "note_no_room", n=room, word=plural(room, t(lang(), "plural_char"))))
         note = f"{old}\n{note}" if note else old
     v = await api.patch_note(tg, vid, note or None)
     ver = await remember_note(store, tg, vid, old)
     # A first note has nothing to return to.
-    return v, t(DEFAULT_LANG, "note_saved", id=vid), ui.restore_kb(vid, ver if old else None)
+    return v, t(lang(), "note_saved", id=vid), ui.restore_kb(vid, ver if old else None)
 
 
 async def _write_tags(api: ApiClient, store, tg: int, m: dict, text: str):
     names = [x.strip() for x in text.split(",") if x.strip()]
     v = await api.patch_tags(tg, m["vid"], names, [])
     tags = Raw(", ".join(esc(x) for x in normalize_tags(names)))
-    return v, t(DEFAULT_LANG, "tags_added", id=m["vid"], tags=tags), ui.video_kb(m["vid"])
+    return v, t(lang(), "tags_added", id=m["vid"], tags=tags), ui.video_kb(m["vid"])
 
 
 _WRITE = {"note": _write_note, "tag": _write_tags}
@@ -240,7 +246,7 @@ async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext,
                        tg: int) -> None:
     kind, vid = m["kind"], m["vid"]
     await ui.edit_markup(bot, m["chat"], m["msg"], None)
-    status = await ui.try_answer(message, t(DEFAULT_LANG, f"{kind}_saving"))
+    status = await ui.try_answer(message, t(lang(), f"{kind}_saving"))
     try:
         v, answer, markup = await _WRITE[kind](api, store, tg, m, text)
     except _Refused as e:
@@ -249,18 +255,18 @@ async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext,
         log.warning("mode save failed: status=%s code=%s", e.status, e.code)
         if e.code == "not_found":
             await close_prompt(bot, m)
-            await ui.report(message, bot, status, t(DEFAULT_LANG, "mode_gone", id=vid))
+            await ui.report(message, bot, status, t(lang(), "mode_gone", id=vid))
             return
         # The API answers invalid_request when a name or the number of names is over the request schema's limits.
         if e.code in ("invalid_tags", "empty_patch") or (kind == "tag" and e.code == "invalid_request"):
-            failure = t(DEFAULT_LANG, "cmd_invalid_tags")
+            failure = t(lang(), "cmd_invalid_tags")
         else:
             reason = "unavailable" if e.status >= 500 or e.status == 0 else "failed"
-            failure = t(DEFAULT_LANG, f"{kind}_save_{reason}", id=vid)
+            failure = t(lang(), f"{kind}_save_{reason}", id=vid)
     # Without this the status would stay at "saving" and the typed text would be lost without a word.
     except Exception as e:
         log.error("mode save crashed: %s", type(e).__name__)
-        failure = t(DEFAULT_LANG, f"{kind}_save_failed", id=vid)
+        failure = t(lang(), f"{kind}_save_failed", id=vid)
     else:
         await close_prompt(bot, m)
         await ui.report(message, bot, status, answer, markup)
@@ -271,7 +277,7 @@ async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext,
 
 
 # Commands and the bottom buttons are never input.
-_NOT_INPUT = F.text.startswith("/") | F.text.in_({ui.MENU_ARCHIVE, ui.MENU_TAGS, ui.MENU_FIND})
+_NOT_INPUT = F.text.startswith("/") | F.text.in_({*ui.MENU_ARCHIVE, *ui.MENU_TAGS, *ui.MENU_FIND})
 
 
 # An earlier version waited for a search word in this state; any message ends it and is then handled as usual.
@@ -318,7 +324,7 @@ async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext,
                 # The input stays open, so the other parts of a very long text must not become the question.
                 if len(text) > NOTE_MAX:
                     await skip_tail(state)
-                await ui.try_answer(message, t(DEFAULT_LANG, "ask_too_long", n=ASK_MAX))
+                await ui.try_answer(message, t(lang(), "ask_too_long", n=ASK_MAX))
                 return
         too_long = kind == "note" and len(text) > NOTE_MAX
         if too_long:
@@ -326,7 +332,7 @@ async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext,
         # The input is closed before anything is sent, so that no button or later text can act on it during the save.
         await end_mode(state)
     if too_long:
-        await ui.try_answer(message, t(DEFAULT_LANG, "note_too_long"), ui.video_kb(m["vid"]))
+        await ui.try_answer(message, t(lang(), "note_too_long"), ui.video_kb(m["vid"]))
         await close_prompt(bot, m)
     elif kind == "ask":
         await close_prompt(bot, m)

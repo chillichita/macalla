@@ -9,7 +9,14 @@ from aiogram.types import InlineKeyboardMarkup, Message
 
 from app.bot import ui
 from app.bot.api_client import ApiClient, BotApiError
-from app.bot.messages import DEFAULT_LANG, cut, esc, plural, t, wait_text
+from app.bot.messages import (
+    cut,
+    esc,
+    lang,
+    plural,
+    t,
+    wait_text,
+)
 from app.config import settings
 from app.shared.search import search_query
 
@@ -39,12 +46,12 @@ def _refusal(e: BotApiError) -> str | None:
     """Return why the question was refused, or None for a failure that is worth asking again."""
     if e.code == "daily_limit":
         limit = settings.ask_daily_limit
-        return t(DEFAULT_LANG, "ask_daily", limit=limit, word=plural(limit, t(DEFAULT_LANG, "plural_question")),
-                 wait=wait_text(DEFAULT_LANG, e.retry_after or 60))
+        return t(lang(), "ask_daily", limit=limit, word=plural(limit, t(lang(), "plural_question")),
+                 wait=wait_text(lang(), e.retry_after or 60))
     if e.code == "question_pending":
-        return t(DEFAULT_LANG, "ask_pending")
+        return t(lang(), "ask_pending")
     if e.code == "archive_empty":
-        return t(DEFAULT_LANG, "ask_empty_archive")
+        return t(lang(), "ask_empty_archive")
     if e.status == 0 or e.status >= 500:
         return None
     return ui.error_text(e)
@@ -59,7 +66,7 @@ async def _show(message: Message, bot, state: FSMContext, status: Message | None
 
 async def _failed(message: Message, bot, state: FSMContext, status: Message | None, question: str) -> None:
     kb = ui.keyboard([ui.text_button("btn_ask_again", a="aa")])
-    await _show(message, bot, state, status, question, t(DEFAULT_LANG, "ask_failed"), kb)
+    await _show(message, bot, state, status, question, t(lang(), "ask_failed"), kb)
 
 
 async def _poll(api: ApiClient, tg: int, question_id: int) -> dict | None:
@@ -81,7 +88,7 @@ async def _poll(api: ApiClient, tg: int, question_id: int) -> dict | None:
 def _partial(q: dict) -> list[str]:
     """Return the lines that say how much of the archive was read, if not all of it."""
     used, total = q.get("used") or 0, q.get("total") or 0
-    return ["", t(DEFAULT_LANG, "ask_partial", used=used, total=total)] if used < total else []
+    return ["", t(lang(), "ask_partial", used=used, total=total)] if used < total else []
 
 
 async def _not_found(message: Message, api: ApiClient, bot, state: FSMContext, tg: int, status, question: str,
@@ -93,7 +100,7 @@ async def _not_found(message: Message, api: ApiClient, bot, state: FSMContext, t
         log.warning("search check failed: status=%s code=%s", e.status, e.code)
         has_hits = False
     kb = ui.keyboard([ui.text_button("btn_search_text", a="as")]) if has_hits else None
-    lines = [t(DEFAULT_LANG, "ask_not_found" if has_hits else "ask_not_found_empty"), *_partial(q)]
+    lines = [t(lang(), "ask_not_found" if has_hits else "ask_not_found_empty"), *_partial(q)]
     await _show(message, bot, state, status, question, "\n".join(lines), kb)
 
 
@@ -106,7 +113,7 @@ async def _deliver(message: Message, api: ApiClient, bot, state: FSMContext, tg:
         elif not q.get("found"):
             await _not_found(message, api, bot, state, tg, status, question, q)
         else:
-            lines = [t(DEFAULT_LANG, "ask_question", q=cut(question, QUESTION_SHOWN, collapse=True)), "",
+            lines = [t(lang(), "ask_question", q=cut(question, QUESTION_SHOWN, collapse=True)), "",
                      esc(cut(q["answer"], ANSWER_SHOWN)), *_partial(q)]
             # Its buttons carry video numbers, so the question need not be remembered.
             await ui.report(message, bot, status, "\n".join(lines), ui.numbers_kb((q.get("video_ids") or [])[:BUTTONS]))
@@ -117,7 +124,7 @@ async def _deliver(message: Message, api: ApiClient, bot, state: FSMContext, tg:
 
 async def send(message: Message, api: ApiClient, bot, state: FSMContext, tg: int, question: str) -> None:
     """Send a waiting message, ask the question and turn the message into the outcome in the background."""
-    status = await ui.try_answer(message, t(DEFAULT_LANG, "ask_waiting"))
+    status = await ui.try_answer(message, t(lang(), "ask_waiting"))
     try:
         question_id = (await api.ask(tg, question))["id"]
     except BotApiError as e:

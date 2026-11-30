@@ -12,9 +12,14 @@ from aiogram.exceptions import (
 )
 from redis.exceptions import RedisError
 
-from app.bot import ui
+from app.bot import language, ui
 from app.bot.api_client import BotApiError
-from app.bot.messages import DEFAULT_LANG, card_text, t
+from app.bot.messages import (
+    card_text,
+    lang,
+    t,
+    use_lang,
+)
 from app.config import settings
 from app.shared.schemas import FINAL_STATUSES, STAGES
 
@@ -70,16 +75,17 @@ async def deliver(bot, api, telegram_id: int, video_id: int, store) -> str:
         if await store.in_batch(video_id):
             # The batch summary covers this video and marks it shown.
             return "skipped"
+        use_lang(await language.saved(api, telegram_id))
         markup = ui.card_kb(v)
         msg = await store.get_msg(video_id)
-        lead = t(DEFAULT_LANG, "accepted_lead", id=video_id)
+        lead = t(lang(), "accepted_lead", id=video_id)
         # Only the edited message can be the one that showed results; a new message below never is.
-        if msg and await ui.edit(bot, msg[0], msg[1], card_text(DEFAULT_LANG, v, lead=lead),
+        if msg and await ui.edit(bot, msg[0], msg[1], card_text(lang(), v, lead=lead),
                                  ui.card_kb(v, back=await store.msg_has_back(video_id))):
             await _mark(api, telegram_id, video_id)
             return "sent"
         try:
-            await _send(bot, telegram_id, card_text(DEFAULT_LANG, v), markup)
+            await _send(bot, telegram_id, card_text(lang(), v), markup)
         # Even plain text is refused, so mark the video to stop the sweep from retrying it.
         except (TelegramForbiddenError, TelegramBadRequest) as e:
             log.warning("card for video %s refused: %s", video_id, type(e).__name__)
@@ -99,7 +105,8 @@ async def show_stage(bot, api, telegram_id: int, video_id: int, stage: str, stor
                 return
             if (await api.get_video(telegram_id, video_id)).get("status") in FINAL_STATUSES:
                 return
-            await ui.edit(bot, msg[0], msg[1], t(DEFAULT_LANG, f"stage_{stage}", id=video_id))
+            use_lang(await language.saved(api, telegram_id))
+            await ui.edit(bot, msg[0], msg[1], t(lang(), f"stage_{stage}", id=video_id))
     except Exception as e:
         log.warning("stage of video %s not shown: %s", video_id, type(e).__name__)
 

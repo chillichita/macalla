@@ -5,7 +5,10 @@ from aiogram.types import BufferedInputFile, Message
 
 from app.bot import ask, modes, results, ui
 from app.bot.api_client import ApiClient
-from app.bot.messages import DEFAULT_LANG, t
+from app.bot.messages import (
+    lang,
+    t,
+)
 from app.shared.schemas import ASK_MAX, NOTE_MAX
 
 # screen is the (chat, message) that a button turns into the new screen; a command has none and gets a new message.
@@ -38,7 +41,7 @@ async def open_note(message: Message, bot, state: FSMContext, v: dict, screen: S
     await ui.remember_view(state, vid, chat, msg, "note")
     if ui.note_overflows(v):
         document = BufferedInputFile(v["user_note"].encode(), filename=f"note-{vid}.txt")
-        await message.answer_document(document, caption=t(DEFAULT_LANG, "note_caption", id=vid), reply_markup=ui.video_kb(vid))
+        await message.answer_document(document, caption=t(lang(), "note_caption", id=vid), reply_markup=ui.video_kb(vid))
 
 
 async def open_tags(message: Message, bot, state: FSMContext, v: dict, screen: Screen = None) -> None:
@@ -60,7 +63,7 @@ async def open_ask(message: Message, api: ApiClient, bot, state: FSMContext, tg:
         await ask.send(message, api, bot, state, tg, question)
         return
     if question:
-        await message.answer(t(DEFAULT_LANG, "ask_too_long", n=ASK_MAX))
+        await message.answer(t(lang(), "ask_too_long", n=ASK_MAX))
     await modes.start_input(message, bot, state, "ask", 0, "ask_ask")
 
 

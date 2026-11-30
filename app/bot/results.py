@@ -8,13 +8,13 @@ from aiogram.types import InlineKeyboardMarkup
 from app.bot import ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.messages import (
-    DEFAULT_LANG,
     Raw,
     card_text,
     cut,
     display_title,
     esc,
     hashtag,
+    lang,
     short_reason,
     t,
 )
@@ -38,15 +38,15 @@ FOUND_MAX = 80
 
 
 def _filter_row(selected: int) -> list:
-    labels = [t(DEFAULT_LANG, f"btn_filter_{FILTERS[i]}") for i in FILTER_ROW]
-    return [ui.button(t(DEFAULT_LANG, "btn_selected", label=Raw(x)) if i == selected else x, a="fl", i=i)
+    labels = [t(lang(), f"btn_filter_{FILTERS[i]}") for i in FILTER_ROW]
+    return [ui.button(t(lang(), "btn_selected", label=Raw(x)) if i == selected else x, a="fl", i=i)
             for i, x in zip(FILTER_ROW, labels)]
 
 
 def _tag_button(i: int, tag: dict):
-    room = TAG_LABEL_MAX - len(t(DEFAULT_LANG, "label_only_tag", tag="", n=tag["count"]))
+    room = TAG_LABEL_MAX - len(t(lang(), "label_only_tag", tag="", n=tag["count"]))
     name = Raw(cut(tag["name"], room, rstrip=False))
-    return ui.button(t(DEFAULT_LANG, "label_only_tag", tag=name, n=tag["count"]), a="st", i=i)
+    return ui.button(t(lang(), "label_only_tag", tag=name, n=tag["count"]), a="st", i=i)
 
 
 def _ask_row() -> list:
@@ -77,7 +77,7 @@ def results_kb(items: list[dict], offset: int, total: int, selected: int | None,
     if selected is not None:
         top = _filter_row(selected)
     elif open_id is not None:
-        top = [ui.button(t(DEFAULT_LANG, "btn_open_video", id=open_id), a="op", v=open_id)]
+        top = [ui.button(t(lang(), "btn_open_video", id=open_id), a="op", v=open_id)]
     else:
         top = []
     numbers = [ui.button(f"#{v['id']}", a="op", v=v["id"]) for v in items]
@@ -94,7 +94,7 @@ def _found_line(match: dict | None) -> str | None:
     field, text = match["field"], cut(match.get("text") or "", FOUND_MAX, collapse=True)
     if field == "tag":
         text = hashtag(text)
-    return t(DEFAULT_LANG, f"found_{field}", text=text)
+    return t(lang(), f"found_{field}", text=text)
 
 
 def results_text(items: list[dict], offset: int, total: int, head: str, *, search: bool = False,
@@ -102,21 +102,21 @@ def results_text(items: list[dict], offset: int, total: int, head: str, *, searc
     """A search shows where each video was found; the other lists show the start of the summary."""
     lines = [f"<b>{head}</b>", *notes]
     for v in items:
-        status, title = v.get("status"), display_title(DEFAULT_LANG, v)
+        status, title = v.get("status"), display_title(lang(), v)
         if status == "error":
-            shown = t(DEFAULT_LANG, "card_error", text=Raw(short_reason(DEFAULT_LANG, v)))
+            shown = t(lang(), "card_error", text=Raw(short_reason(lang(), v)))
             if title:
                 shown += " · " + esc(cut(title, 70, collapse=True))
         else:
             icon = "" if status == "done" else "⏳ "
-            shown = icon + esc(cut(title or t(DEFAULT_LANG, "untitled"), 70, collapse=True))
+            shown = icon + esc(cut(title or t(lang(), "untitled"), 70, collapse=True))
         lines.append(f"\n<b>#{v['id']}</b> {shown}")
         if search:
             if found := _found_line(v.get("match")):
                 lines.append(f"<i>{found}</i>")
         elif v.get("ai_summary"):
             lines.append(f"<i>{esc(cut(without_label(v['ai_summary']), 90, collapse=True))}</i>")
-    lines.append("\n" + t(DEFAULT_LANG, "results_shown", a=offset + 1, b=offset + len(items), total=total))
+    lines.append("\n" + t(lang(), "results_shown", a=offset + 1, b=offset + len(items), total=total))
     return "\n".join(lines)
 
 
@@ -134,10 +134,10 @@ async def _named_video(api: ApiClient, tg: int, q: str) -> dict | None:
 
 
 def _tag_count_button(offset: int, i: int, tag: dict):
-    count = t(DEFAULT_LANG, "label_tag_count", tag="", n=tag["count"])
+    count = t(lang(), "label_tag_count", tag="", n=tag["count"])
     # Only the name is cut, so that the number stays in sight.
     name = Raw(cut(hashtag(tag["name"]), ui.LABEL_MAX - len(count), rstrip=False))
-    return ui.button(t(DEFAULT_LANG, "label_tag_count", tag=name, n=tag["count"]), a="to", v=offset, i=i)
+    return ui.button(t(lang(), "label_tag_count", tag=name, n=tag["count"]), a="to", v=offset, i=i)
 
 
 async def _page(fetch, offset: int) -> tuple[dict, int]:
@@ -179,7 +179,7 @@ async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: in
     if named and data["total"] <= 1 and all(v["id"] == named["id"] for v in data["items"]):
         # An older results message may show this card, which has nowhere to return to even after a redraw.
         await ui.forget_results(state, chat, msg)
-        await ui.edit(bot, chat, msg, card_text(DEFAULT_LANG, named), ui.card_kb(named))
+        await ui.edit(bot, chat, msg, card_text(lang(), named), ui.card_kb(named))
         return
     items, total = data["items"], data["total"]
     # "Try another word" would mislead a user who has nothing saved yet.
@@ -191,19 +191,19 @@ async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: in
     await ui.remember_results(state, chat, msg)
     if not items:
         if empty_archive or not (q or selected):
-            await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_empty_archive"), None)
+            await ui.edit(bot, chat, msg, t(lang(), "results_empty_archive"), None)
         elif q:
             kb = ui.keyboard(_ask_row()) if _askable(q) else None
-            await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_none"), kb)
+            await ui.edit(bot, chat, msg, t(lang(), "results_none"), kb)
         else:
             key = "results_no_errors" if errors else "results_idle"
-            await ui.edit(bot, chat, msg, t(DEFAULT_LANG, key), ui.keyboard(_filter_row(selected)))
+            await ui.edit(bot, chat, msg, t(lang(), key), ui.keyboard(_filter_row(selected)))
         return
     if q:
-        head = t(DEFAULT_LANG, "results_head_q", q=cut(q, 60, collapse=True), total=total)
+        head = t(lang(), "results_head_q", q=cut(q, 60, collapse=True), total=total)
     else:
-        head = t(DEFAULT_LANG, f"results_head_{FILTERS[selected]}", total=total)
-    notes = tuple(t(DEFAULT_LANG, f"search_{x}") for x in ("truncated", "partial") if q and data.get(x))
+        head = t(lang(), f"results_head_{FILTERS[selected]}", total=total)
+    notes = tuple(t(lang(), f"search_{x}") for x in ("truncated", "partial") if q and data.get(x))
     text = results_text(items, offset, total, head, search=bool(q), notes=notes)
     kb = results_kb(items, offset, total, None if q else selected, named["id"] if named else None, tags,
                     ask=_askable(q))
@@ -225,9 +225,9 @@ async def show_tag(bot, api: ApiClient, state: FSMContext, tg: int, chat: int, m
     items, total, name = data["items"], data["total"], hashtag(tag)
     if not items:
         kb = ui.keyboard([ui.text_button(back[0], a=back[1])])
-        await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_tag_empty", tag=name), kb)
+        await ui.edit(bot, chat, msg, t(lang(), "results_tag_empty", tag=name), kb)
         return
-    text = results_text(items, offset, total, t(DEFAULT_LANG, "results_head_tag", tag=name, total=total))
+    text = results_text(items, offset, total, t(lang(), "results_head_tag", tag=name, total=total))
     await ui.edit(bot, chat, msg, text, results_kb(items, offset, total, None, back=back))
 
 
@@ -238,10 +238,10 @@ async def show_tag_index(bot, api: ApiClient, state: FSMContext, tg: int, chat: 
     # The message keeps the names, because a tag name does not fit into callback_data.
     await _remember_list(state, chat, msg, {"names": [x["name"] for x in items], "tags_at": offset})
     if not items:
-        await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "index_empty"), None)
+        await ui.edit(bot, chat, msg, t(lang(), "index_empty"), None)
         return
-    shown = t(DEFAULT_LANG, "results_shown", a=offset + 1, b=offset + len(items), total=total)
+    shown = t(lang(), "results_shown", a=offset + 1, b=offset + len(items), total=total)
     buttons = [_tag_count_button(offset, i, x) for i, x in enumerate(items)]
     rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
     kb = ui.keyboard(*rows, _paging("tl", offset, total, TAG_PAGE))
-    await ui.edit(bot, chat, msg, f"{t(DEFAULT_LANG, 'index_head', total=total)}\n\n{shown}", kb)
+    await ui.edit(bot, chat, msg, f"{t(lang(), 'index_head', total=total)}\n\n{shown}", kb)

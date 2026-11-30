@@ -90,6 +90,12 @@ class ApiClient:
     async def get_voice(self, telegram_id: int, voice_id: str) -> dict:
         return await self.request("GET", f"/api/voice/{voice_id}", telegram_id)
 
+    async def get_settings(self, telegram_id: int) -> dict:
+        return await self.request("GET", "/api/settings", telegram_id)
+
+    async def patch_settings(self, telegram_id: int, **fields: str) -> dict:
+        return await self.request("PATCH", "/api/settings", telegram_id, json=fields)
+
     async def close(self) -> None:
         if self._session is not None:
             await self._session.close()

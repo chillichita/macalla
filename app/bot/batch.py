@@ -2,17 +2,18 @@ import asyncio
 import logging
 import time
 
-from app.bot import ui
+from app.bot import language, ui
 from app.bot.api_client import BotApiError
 from app.bot.links import is_unsupported
 from app.bot.messages import (
-    DEFAULT_LANG,
     Raw,
     display_title,
     esc,
+    lang,
     plural,
     short_reason,
     t,
+    use_lang,
 )
 from app.shared.schemas import FINAL_STATUSES
 
@@ -25,7 +26,7 @@ BAD_LINK = {"invalid_url", "host_not_allowed", "unresolved_link"}
 
 
 def _progress(k: int, n: int) -> str:
-    return t(DEFAULT_LANG, "batch_progress", k=k, n=n, word=plural(n, t(DEFAULT_LANG, "plural_link")), bar=ui.progress_bar(k, n))
+    return t(lang(), "batch_progress", k=k, n=n, word=plural(n, t(lang(), "plural_link")), bar=ui.progress_bar(k, n))
 
 
 async def _accept(api, store, tg: int, links: list[str]) -> dict:
@@ -61,32 +62,32 @@ def _summary(r: dict, finals: dict[int, dict], pending: set[int], n_links: int) 
     ok = [v for v in finals.values() if v.get("status") == "done"]
     bad = [v for v in finals.values() if v.get("status") == "error"]
     if r["track"]:
-        head = t(DEFAULT_LANG, "batch_done", ok=len(ok), n=len(r["track"]))
+        head = t(lang(), "batch_done", ok=len(ok), n=len(r["track"]))
     else:
         refused = r["unsupported"] or r["photo"] or r["bad"] or r["failed"] or r["rate"] is not None
-        head = t(DEFAULT_LANG, "batch_all_dups" if r["dups"] and not refused else "batch_nothing_new")
+        head = t(lang(), "batch_all_dups" if r["dups"] and not refused else "batch_nothing_new")
     lines = [head]
     if bad or r["failed"]:
-        lines.append(t(DEFAULT_LANG, "batch_errors", n=len(bad) + r["failed"]))
+        lines.append(t(lang(), "batch_errors", n=len(bad) + r["failed"]))
     if finals:
         lines.append("")
     for v in sorted(finals.values(), key=lambda x: x["id"]):
         if v.get("status") == "done":
-            lines.append(t(DEFAULT_LANG, "batch_line_ok", id=v["id"], title=(display_title(DEFAULT_LANG, v) or t(DEFAULT_LANG, "untitled"))[:80]))
+            lines.append(t(lang(), "batch_line_ok", id=v["id"], title=(display_title(lang(), v) or t(lang(), "untitled"))[:80]))
         else:
-            lines.append(t(DEFAULT_LANG, "batch_line_err", id=v["id"], reason=Raw(short_reason(DEFAULT_LANG, v))))
+            lines.append(t(lang(), "batch_line_err", id=v["id"], reason=Raw(short_reason(lang(), v))))
     if r["dups"]:
-        lines.append("\n" + t(DEFAULT_LANG, "batch_dups", ids=", ".join(f"#{i}" for i in r["dups"])))
+        lines.append("\n" + t(lang(), "batch_dups", ids=", ".join(f"#{i}" for i in r["dups"])))
     if r["unsupported"]:
-        lines.append(t(DEFAULT_LANG, "batch_unsupported", n=r["unsupported"]))
+        lines.append(t(lang(), "batch_unsupported", n=r["unsupported"]))
     if r["photo"]:
-        lines.append(t(DEFAULT_LANG, "batch_photo", n=r["photo"]))
+        lines.append(t(lang(), "batch_photo", n=r["photo"]))
     if r["bad"]:
-        lines.append(t(DEFAULT_LANG, "batch_not_tiktok", n=r["bad"]))
+        lines.append(t(lang(), "batch_not_tiktok", n=r["bad"]))
     if pending:
-        lines.append(t(DEFAULT_LANG, "batch_unfinished", ids=", ".join(f"#{i}" for i in sorted(pending))))
+        lines.append(t(lang(), "batch_unfinished", ids=", ".join(f"#{i}" for i in sorted(pending))))
     if r["rate"] is not None:
-        lines.append("\n" + t(DEFAULT_LANG, "batch_rate_limited", ok=n_links - len(r["rest"]), n=n_links, seconds=r["rate"]))
+        lines.append("\n" + t(lang(), "batch_rate_limited", ok=n_links - len(r["rest"]), n=n_links, seconds=r["rate"]))
         # Links are cut because ten full-length ones do not fit into one Telegram message.
         lines.extend(esc(u[:200]) for u in r["rest"])
     return "\n".join(lines)
@@ -113,6 +114,11 @@ async def run(bot, api, store, tg: int, chat_id: int, links: list[str], *, sleep
             if pending:
                 await ui.edit(bot, chat_id, msg.message_id, _progress(len(finals), n))
                 await sleep(POLL_SECONDS)
+        # The batch may have run for long, so the totals follow the language saved by now.
+        try:
+            use_lang(await language.saved(api, tg))
+        except Exception as e:
+            log.warning("batch language unknown: %s", type(e).__name__)
         summary = _summary(r, finals, pending, n_links)
         numbers = ui.numbers_kb(sorted({*finals, *r["dups"], *pending}))
         if not await ui.edit(bot, chat_id, msg.message_id, summary, numbers):

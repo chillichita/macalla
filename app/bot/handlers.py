@@ -11,7 +11,13 @@ from aiogram.types import Message
 from app.bot import batch, modes, ui, voice
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import MAX_LINKS, extract_links, is_unsupported
-from app.bot.messages import DEFAULT_LANG, GREETINGS, THANKS, card_text, t
+from app.bot.messages import (
+    GREETINGS,
+    THANKS,
+    card_text,
+    lang,
+    t,
+)
 from app.config import settings
 from app.shared.schemas import ASK_MAX, FINAL_STATUSES
 
@@ -70,36 +76,36 @@ async def _link_reply(api: ApiClient, tg: int, url: str, left: int) -> tuple[str
         res = await api.post_link(tg, url)
         vid = res["id"]
         if not res.get("duplicate"):
-            return t(DEFAULT_LANG, "accepted", id=vid), None, vid, True
+            return t(lang(), "accepted", id=vid), None, vid, True
         if res.get("requeued"):
-            return t(DEFAULT_LANG, "link_requeued", id=vid), None, vid, True
+            return t(lang(), "link_requeued", id=vid), None, vid, True
         if res.get("status") not in FINAL_STATUSES:
-            return t(DEFAULT_LANG, "link_in_progress", id=vid), None, vid, True
+            return t(lang(), "link_in_progress", id=vid), None, vid, True
         try:
             v = await api.get_video(tg, vid)
         # The card is a courtesy: the plain status still answers the user.
         except BotApiError:
-            text = t(DEFAULT_LANG, "link_done" if res["status"] == "done" else "link_error", id=vid)
+            text = t(lang(), "link_done" if res["status"] == "done" else "link_error", id=vid)
             return text, ui.video_kb(vid), None, True
-        lead = t(DEFAULT_LANG, "dup_error" if v.get("status") == "error" else "dup_lead", id=vid)
-        return card_text(DEFAULT_LANG, v, lead=lead), ui.card_kb(v), None, True
+        lead = t(lang(), "dup_error" if v.get("status") == "error" else "dup_lead", id=vid)
+        return card_text(lang(), v, lead=lead), ui.card_kb(v), None, True
     except BotApiError as e:
         log.log(logging.ERROR if e.status in (400, 401, 403) else logging.WARNING,
                 "post_link failed: status=%s code=%s", e.status, e.code)
         # A False flag means the rate limit was hit, so the remaining links must not be sent.
         if e.status == 429 or e.code == "rate_limited":
-            return t(DEFAULT_LANG, "rate_limited", seconds=e.retry_after or 60, left=left), None, None, False
-        return t(DEFAULT_LANG, _error_key(e)), None, None, True
+            return t(lang(), "rate_limited", seconds=e.retry_after or 60, left=left), None, None, False
+        return t(lang(), _error_key(e)), None, None, True
     except Exception as e:
         log.error("post_link crashed: %s", type(e).__name__)
-        return t(DEFAULT_LANG, "err_internal"), None, None, True
+        return t(lang(), "err_internal"), None, None, True
 
 
 async def _one_link(message: Message, api: ApiClient, bot, store, url: str, left: int) -> bool:
     if is_unsupported(url):
-        await ui.try_answer(message, t(DEFAULT_LANG, "link_unsupported"))
+        await ui.try_answer(message, t(lang(), "link_unsupported"))
         return True
-    sent = await ui.try_answer(message, t(DEFAULT_LANG, "receiving"))
+    sent = await ui.try_answer(message, t(lang(), "receiving"))
     text, markup, vid, go_on = await _link_reply(api, message.from_user.id, url, left)
     if vid is not None:
         await store.forget_msg(vid)
@@ -112,14 +118,14 @@ async def _one_link(message: Message, api: ApiClient, bot, store, url: str, left
 async def _answer_text(message: Message, api: ApiClient, bot, state: FSMContext, text: str) -> None:
     """Answer a text without links: an unknown command, thanks, a greeting, or else a search."""
     if text.startswith("/"):
-        await message.answer(t(DEFAULT_LANG, "unknown_command"), reply_markup=ui.reply_kb())
+        await message.answer(t(lang(), "unknown_command"), reply_markup=ui.reply_kb())
         return
     words = re.findall(r"\w+", text.lower())
     small_talk = THANKS + GREETINGS
     if len(words) == 1 and words[0] in small_talk:
         key = "thanks_reply" if words[0] in THANKS else "greeting_reply"
         markup = ui.search_word_kb(small_talk.index(words[0]), words[0])
-        await message.answer(t(DEFAULT_LANG, key), reply_markup=markup)
+        await message.answer(t(lang(), key), reply_markup=markup)
     # One character over the limit still tells a question that is too long from one that fits.
     elif q := text.strip()[: ASK_MAX + 1]:
         await ui.guard(message, modes.open_results(message, api, state, bot, q))
@@ -144,17 +150,17 @@ async def on_text(message: Message, api: ApiClient, bot, store, state: FSMContex
             if not await _one_link(message, api, bot, store, url, len(todo) - n):
                 break
     if dropped > 0:
-        await message.answer(t(DEFAULT_LANG, "dropped", max=MAX_LINKS, dropped=dropped))
+        await message.answer(t(lang(), "dropped", max=MAX_LINKS, dropped=dropped))
 
 
 async def _media_hint(message: Message, bot, state: FSMContext) -> None:
     m = await modes.get_mode(state)
     if not m or m["kind"] not in modes.TIMEOUT:
-        await ui.try_answer(message, t(DEFAULT_LANG, "media_hint"), ui.reply_kb())
+        await ui.try_answer(message, t(lang(), "media_hint"), ui.reply_kb())
     elif time.time() > m["deadline"]:
         await modes.expire_input(message, bot, state, m)
     else:
-        await ui.try_answer(message, t(DEFAULT_LANG, f"{m['kind']}_media", id=m["vid"]), ui.video_kb(m["vid"]))
+        await ui.try_answer(message, t(lang(), f"{m['kind']}_media", id=m["vid"]), ui.video_kb(m["vid"]))
 
 
 @router.message(F.content_type.in_(MEDIA))

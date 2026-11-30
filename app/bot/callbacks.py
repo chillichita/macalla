@@ -6,11 +6,10 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, CallbackQuery
 
-from app.bot import actions, ask, modes, results, ui, voice
+from app.bot import actions, ask, language, modes, results, ui, voice
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.messages import (
     CARD_MAX,
-    DEFAULT_LANG,
     GREETINGS,
     NO_RETRY,
     THANKS,
@@ -18,6 +17,7 @@ from app.bot.messages import (
     can_retry,
     card_text,
     error_line,
+    lang,
     t,
     tg_len,
 )
@@ -59,7 +59,7 @@ class Ctx:
         return self.has_button("bk") or await ui.from_results(self.state, self.chat, self.msg)
 
     async def show_gone(self) -> None:
-        await ui.edit(self.bot, self.chat, self.msg, t(DEFAULT_LANG, "gone", id=self.cb.v), ui.gone_kb(await self.back()))
+        await ui.edit(self.bot, self.chat, self.msg, t(lang(), "gone", id=self.cb.v), ui.gone_kb(await self.back()))
 
     async def video(self) -> dict | None:
         """Return the current record, or None after showing it as deleted in the message and a toast."""
@@ -68,7 +68,7 @@ class Ctx:
         except BotApiError as e:
             if e.code != "not_found":
                 raise
-            await self.ack(t(DEFAULT_LANG, "toast_gone"))
+            await self.ack(t(lang(), "toast_gone"))
             await self.show_gone()
             return None
 
@@ -93,11 +93,11 @@ async def a_text(c: Ctx) -> None:
         return
     transcript, vid = v.get("transcript"), v["id"]
     if not transcript:
-        await c.ack(t(DEFAULT_LANG, "toast_no_text", id=vid))
+        await c.ack(t(lang(), "toast_no_text", id=vid))
         return
-    caption = t(DEFAULT_LANG, "transcript_caption", id=vid)
+    caption = t(lang(), "transcript_caption", id=vid)
     if tg_len(caption) + 1 + tg_len(transcript) <= CARD_MAX:
-        await c.cq.message.answer(t(DEFAULT_LANG, "transcript", id=vid, text=transcript), reply_markup=ui.video_kb(vid))
+        await c.cq.message.answer(t(lang(), "transcript", id=vid, text=transcript), reply_markup=ui.video_kb(vid))
     else:
         document = BufferedInputFile(transcript.encode(), filename=f"video-{vid}.txt")
         await c.cq.message.answer_document(document, caption=caption, reply_markup=ui.video_kb(vid))
@@ -116,7 +116,7 @@ async def a_tags_remove(c: Ctx) -> None:
     names = ui.tag_names(v)
     # The message id ties the button indexes to this keyboard: another screen may have fixed a different list.
     await c.state.update_data(tags={"vid": v["id"], "names": names, "msg": c.msg})
-    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, "tags_remove", id=v["id"]), ui.remove_kb(v["id"], names, set(names)))
+    await ui.edit(c.bot, c.chat, c.msg, t(lang(), "tags_remove", id=v["id"]), ui.remove_kb(v["id"], names, set(names)))
 
 
 async def a_tag(c: Ctx, remove: bool) -> None:
@@ -134,11 +134,11 @@ async def a_tag(c: Ctx, remove: bool) -> None:
     except BotApiError as e:
         if e.code != "invalid_tags":
             raise
-        await c.ack(t(DEFAULT_LANG, "toast_tag_limit"))
+        await c.ack(t(lang(), "toast_tag_limit"))
         return
     # A toast is plain text, so the name must not be escaped.
-    await c.ack(t(DEFAULT_LANG, "toast_tag_removed" if remove else "toast_tag_restored", tag=Raw(name)))
-    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, "tags_remove", id=v["id"]),
+    await c.ack(t(lang(), "toast_tag_removed" if remove else "toast_tag_restored", tag=Raw(name)))
+    await ui.edit(c.bot, c.chat, c.msg, t(lang(), "tags_remove", id=v["id"]),
                   ui.remove_kb(v["id"], data["names"], set(ui.tag_names(v2)), c.cb.i if remove else None))
 
 
@@ -220,15 +220,15 @@ async def _erase(c: Ctx) -> None:
         return
     vid, old = v["id"], v.get("user_note")
     if old:
-        status = await ui.try_answer(c.cq.message, t(DEFAULT_LANG, "note_erasing"))
+        status = await ui.try_answer(c.cq.message, t(lang(), "note_erasing"))
         try:
             v = await c.api.patch_note(c.tg, vid, None)
         except Exception as e:
             log.warning("note erase failed: %s", type(e).__name__)
-            await ui.report(c.cq.message, c.bot, status, t(DEFAULT_LANG, "note_change_failed", id=vid), ui.video_kb(vid))
+            await ui.report(c.cq.message, c.bot, status, t(lang(), "note_change_failed", id=vid), ui.video_kb(vid))
             return
         ver = await modes.remember_note(c.store, c.tg, vid, old)
-        await ui.report(c.cq.message, c.bot, status, t(DEFAULT_LANG, "note_erased", id=vid), ui.restore_kb(vid, ver))
+        await ui.report(c.cq.message, c.bot, status, t(lang(), "note_erased", id=vid), ui.restore_kb(vid, ver))
     await ui.try_edit(c.bot, c.chat, c.msg, ui.note_text(v), ui.note_kb(v))
     await ui.remember_view(c.state, vid, c.chat, c.msg, "note")
 
@@ -245,7 +245,7 @@ async def a_restore(c: Ctx) -> None:
 async def _restore(c: Ctx) -> None:
     prev = await c.store.get_prev_note(c.tg, c.cb.v)
     if not prev or prev["ver"] != c.cb.i:
-        await c.ack(t(DEFAULT_LANG, "note_prev_gone"))
+        await c.ack(t(lang(), "note_prev_gone"))
         await ui.edit_markup(c.bot, c.chat, c.msg, ui.video_kb(c.cb.v))
         return
     v = await c.video()
@@ -256,10 +256,10 @@ async def _restore(c: Ctx) -> None:
         v2 = await c.api.patch_note(c.tg, vid, prev["note"])
     except BotApiError as e:
         log.warning("note return failed: status=%s code=%s", e.status, e.code)
-        await c.ack(t(DEFAULT_LANG, "note_change_failed", id=vid))
+        await c.ack(t(lang(), "note_change_failed", id=vid))
         return
     ver = await modes.remember_note(c.store, c.tg, vid, v.get("user_note"))
-    await ui.report(c.cq.message, c.bot, c.cq.message, t(DEFAULT_LANG, "note_restored", id=vid), ui.restore_kb(vid, ver))
+    await ui.report(c.cq.message, c.bot, c.cq.message, t(lang(), "note_restored", id=vid), ui.restore_kb(vid, ver))
     await ui.redraw_view(c.bot, c.state, v2)
 
 
@@ -280,7 +280,7 @@ async def a_cancel(c: Ctx) -> None:
     else:
         markup = ui.video_kb(c.cb.v) if outcome == "cancel" else ui.again_kb(c.cb.v, prompt)
     # Edit in every case: a prompt whose mode is long gone must close too.
-    await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, f"{kind}_{outcome}"), markup)
+    await ui.edit(c.bot, c.chat, c.msg, t(lang(), f"{kind}_{outcome}"), markup)
 
 
 async def a_delete_preview(c: Ctx) -> None:
@@ -292,7 +292,7 @@ async def a_delete_preview(c: Ctx) -> None:
 async def a_delete_cancel(c: Ctx) -> None:
     v = await c.video()
     if v:
-        await c.ack(t(DEFAULT_LANG, "toast_delete_cancel"))
+        await c.ack(t(lang(), "toast_delete_cancel"))
         await _back_to_card(c, v)
 
 
@@ -302,7 +302,7 @@ async def a_delete(c: Ctx) -> None:
     except BotApiError as e:
         if e.code != "not_found":
             raise
-    await c.ack(t(DEFAULT_LANG, "toast_deleted", id=c.cb.v))
+    await c.ack(t(lang(), "toast_deleted", id=c.cb.v))
     await c.show_gone()
 
 
@@ -312,7 +312,7 @@ async def a_retry(c: Ctx) -> None:
         return
     # The API accepts a retry of a video that is over the limits, so an old button is refused here.
     if v.get("status") == "error" and not can_retry(v):
-        await c.ack(error_line(DEFAULT_LANG, v) if v.get("error_reason") in NO_RETRY else t(DEFAULT_LANG, "toast_retry_limit"))
+        await c.ack(error_line(lang(), v) if v.get("error_reason") in NO_RETRY else t(lang(), "toast_retry_limit"))
         await ui.show_card(c.bot, c.chat, c.msg, v, back=await c.back())
         return
     try:
@@ -328,8 +328,8 @@ async def a_retry(c: Ctx) -> None:
             return
         raise
     await c.store.forget_msg(c.cb.v)
-    await c.ack(t(DEFAULT_LANG, "toast_retried"))
-    if await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, "accepted", id=c.cb.v), None):
+    await c.ack(t(lang(), "toast_retried"))
+    if await ui.edit(c.bot, c.chat, c.msg, t(lang(), "accepted", id=c.cb.v), None):
         await c.store.set_msg(c.cb.v, c.chat, c.msg, back=await c.back())
 
 
@@ -356,7 +356,7 @@ async def _tag_view(c: Ctx) -> dict | None:
     """Return what the tag buttons of this message refer to, or None after saying that they are out of date."""
     view = await results.list_view(c.state, c.chat, c.msg)
     if not view:
-        await c.ack(t(DEFAULT_LANG, "toast_stale_search"))
+        await c.ack(t(lang(), "toast_stale_search"))
     return view
 
 
@@ -369,7 +369,7 @@ async def a_page(c: Ctx) -> None:
         elif c.has_button("tb"):
             await _tag_index(c)
         else:
-            await c.ack(t(DEFAULT_LANG, "toast_stale_search"))
+            await c.ack(t(lang(), "toast_stale_search"))
         return
     errors, processing = c.cb.v == 1, c.cb.v == 3
     q = None if errors or processing else (await _list_view(c)).get("q")
@@ -399,7 +399,7 @@ async def a_tag_results(c: Ctx) -> None:
     if not view:
         return
     if c.cb.i >= len(view.get("names") or []):
-        await c.ack(t(DEFAULT_LANG, "toast_stale_search"))
+        await c.ack(t(lang(), "toast_stale_search"))
         return
     await _tag_list(c, view, view["names"][c.cb.i])
 
@@ -436,9 +436,9 @@ async def a_send_card(c: Ctx) -> None:
     except BotApiError as e:
         if e.code != "not_found":
             raise
-        await c.ack(t(DEFAULT_LANG, "toast_gone"))
+        await c.ack(t(lang(), "toast_gone"))
         return
-    await c.cq.message.answer(card_text(DEFAULT_LANG, v), reply_markup=ui.card_kb(v))
+    await c.cq.message.answer(card_text(lang(), v), reply_markup=ui.card_kb(v))
 
 
 async def a_back(c: Ctx) -> None:
@@ -460,7 +460,7 @@ _ACTIONS = {
     "pg": a_page, "fl": a_filter, "ar": a_archive, "op": a_open, "bo": a_send_card, "kv": a_send_card, "ag": a_write_again, "bk": a_back,
     "sw": a_search_word, "st": a_tag_results, "sb": a_to_search,
     "tl": lambda c: _tag_index(c, c.cb.i), "to": a_open_tag, "tb": a_to_tags,
-    **dict.fromkeys(voice.BUTTONS, voice.press),
+    **dict.fromkeys(voice.BUTTONS, voice.press), "lg": language.press,
     "ak": lambda c: actions.ask_search(c.cq.message, c.api, c.bot, c.state, c.tg, c.screen),
     "aa": lambda c: actions.ask_again(c.cq.message, c.api, c.bot, c.state, c.tg, c.screen), "as": a_search_text,
 }
@@ -489,4 +489,4 @@ async def on_callback(cq: CallbackQuery, callback_data: ui.Cb, api: ApiClient, b
     # Answer even after a bug, otherwise the button keeps spinning.
     except Exception as e:
         log.error("callback crashed: %s", type(e).__name__)
-        await c.ack(t(DEFAULT_LANG, "err_internal"))
+        await c.ack(t(lang(), "err_internal"))

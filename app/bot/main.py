@@ -5,24 +5,24 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.redis import RedisStorage
-from aiogram.types import BotCommand
 from redis.asyncio import Redis
 
 from app.bot import callbacks, commands, events, modes, voice
 from app.bot.access import AccessMiddleware
 from app.bot.api_client import ApiClient
 from app.bot.handlers import router
-from app.bot.messages import DEFAULT_LANG, t
+from app.bot.language import LanguageMiddleware, menu
+from app.bot.messages import DEFAULT_LANG
 from app.bot.store import Store
 from app.config import settings
 
 log = logging.getLogger("macalla.bot")
-MENU_COMMANDS = ("start", "search", "ask", "archive", "tags", "errors", "note", "tag", "delete", "retry", "help")
 
 
 async def set_menu(bot) -> None:
     try:
-        await bot.set_my_commands([BotCommand(command=c, description=t(DEFAULT_LANG, f"menu_{c}")) for c in MENU_COMMANDS])
+        # The menu of a chat that has not written yet; each user then gets one of their own.
+        await bot.set_my_commands(menu(DEFAULT_LANG))
     except Exception as e:
         log.warning("set_my_commands failed: %s", type(e).__name__)
 
@@ -39,6 +39,8 @@ async def main() -> None:
     # Redis FSM storage keeps the screen state and wait modes across restarts.
     dp = Dispatcher(storage=RedisStorage.from_url(settings.redis_url))
     dp.update.outer_middleware(AccessMiddleware())
+    # After the access check, so that a stranger costs no request.
+    dp.update.outer_middleware(LanguageMiddleware())
     dp.include_router(callbacks.router)
     # Include modes before the other message routers, so that a message in a wait mode never reaches the link intake.
     dp.include_router(modes.router)

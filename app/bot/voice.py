@@ -10,9 +10,17 @@ from aiogram.types import InlineKeyboardMarkup, Message
 
 from app.bot import actions, ask, modes, ui
 from app.bot.api_client import ApiClient, BotApiError
-from app.bot.messages import DEFAULT_LANG, VOICE_ASK, VOICE_FIND, cut, t, wait_text
+from app.bot.messages import (
+    VOICE_ASK,
+    VOICE_FIND,
+    cut,
+    lang,
+    t,
+    use_lang,
+    wait_text,
+)
 from app.config import settings
-from app.shared.schemas import ASK_MAX
+from app.shared.schemas import ASK_MAX, DEFAULT_LANGUAGE
 
 log = logging.getLogger("macalla.bot")
 POLL_SECONDS = 1.5
@@ -24,7 +32,7 @@ _tasks: set[asyncio.Task] = set()
 
 
 def _recognized(phrase: str) -> str:
-    return t(DEFAULT_LANG, "voice_recognized", text=cut(phrase, PHRASE_SHOWN))
+    return t(lang(), "voice_recognized", text=cut(phrase, PHRASE_SHOWN))
 
 
 def _query(text: str) -> str:
@@ -34,11 +42,11 @@ def _query(text: str) -> str:
 
 def _refusal(e: BotApiError) -> str:
     if e.code == "voice_too_large":
-        return t(DEFAULT_LANG, "voice_too_big")
+        return t(lang(), "voice_too_big")
     if e.code == "voice_limit":
-        wait = wait_text(DEFAULT_LANG, e.retry_after or 60)
-        return t(DEFAULT_LANG, "voice_limit", limit=settings.voice_hour_limit, wait=wait)
-    return t(DEFAULT_LANG, "voice_failed")
+        wait = wait_text(lang(), e.retry_after or 60)
+        return t(lang(), "voice_limit", limit=settings.voice_hour_limit, wait=wait)
+    return t(lang(), "voice_failed")
 
 
 async def _waiting(store, status: Message | None, ended: bool = False) -> None:
@@ -56,7 +64,8 @@ async def close_interrupted(bot, store) -> None:
     """Turn the messages that an earlier run left waiting into the failure text."""
     try:
         for chat, msg in await store.take_waiting():
-            await ui.try_edit(bot, chat, msg, t(DEFAULT_LANG, "voice_failed"))
+            use_lang(await store.get_lang(chat) or DEFAULT_LANGUAGE)
+            await ui.try_edit(bot, chat, msg, t(lang(), "voice_failed"))
     # The bot must start even if these messages cannot be closed.
     except Exception as e:
         log.warning("interrupted voice messages not closed: %s", type(e).__name__)
@@ -70,12 +79,12 @@ async def take(message: Message, api: ApiClient, bot, state: FSMContext, store) 
         return
     voice = message.voice
     if voice.duration > settings.voice_max_seconds:
-        await ui.try_answer(message, t(DEFAULT_LANG, "voice_too_long", n=settings.voice_max_seconds))
+        await ui.try_answer(message, t(lang(), "voice_too_long", n=settings.voice_max_seconds))
         return
     if (voice.file_size or 0) > settings.voice_max_bytes:
         await ui.try_answer(message, _refusal(BotApiError(413, "voice_too_large")))
         return
-    status = await ui.try_answer(message, t(DEFAULT_LANG, "voice_working"))
+    status = await ui.try_answer(message, t(lang(), "voice_working"))
     await _waiting(store, status)
     try:
         audio = await bot.download(voice)
@@ -88,7 +97,7 @@ async def take(message: Message, api: ApiClient, bot, state: FSMContext, store) 
     # The download error text holds the file address with the bot token, so only the type is logged.
     except Exception as e:
         log.warning("voice download failed: %s", type(e).__name__)
-        await ui.report(message, bot, status, t(DEFAULT_LANG, "voice_failed"))
+        await ui.report(message, bot, status, t(lang(), "voice_failed"))
         await _waiting(store, status, ended=True)
         return
     # The phrase belongs to the input that was open when it was said.
@@ -119,14 +128,14 @@ async def _deliver(message: Message, api: ApiClient, bot, state: FSMContext, sto
     try:
         result = await _poll(api, message.from_user.id, voice_id)
         if not result or result.get("status") != "done":
-            await ui.report(message, bot, status, t(DEFAULT_LANG, "voice_failed"))
+            await ui.report(message, bot, status, t(lang(), "voice_failed"))
         elif not (phrase := (result.get("text") or "").strip()):
-            await ui.report(message, bot, status, t(DEFAULT_LANG, "voice_unclear"))
+            await ui.report(message, bot, status, t(lang(), "voice_unclear"))
         else:
             await _act(message, api, bot, state, store, status, phrase, sent_in)
     except Exception as e:
         log.error("voice not handled: %s", type(e).__name__)
-        await ui.report(message, bot, status, t(DEFAULT_LANG, "voice_failed"))
+        await ui.report(message, bot, status, t(lang(), "voice_failed"))
     # Not in a finally block: a task cancelled at shutdown must leave its note for the next start.
     await _waiting(store, status, ended=True)
 
@@ -149,7 +158,7 @@ async def _act(message: Message, api: ApiClient, bot, state: FSMContext, store, 
         if here and here["kind"] == "ask":
             await modes.end_mode(state)
     if here and here["kind"] in ("note", "tag"):
-        question = t(DEFAULT_LANG, f"voice_save_{here['kind']}", id=here["vid"])
+        question = t(lang(), f"voice_save_{here['kind']}", id=here["vid"])
         kb = ui.keyboard([ui.text_button("btn_save", a="vs"), ui.text_button("btn_cancel", a="vc")])
         await _offer(message, bot, store, status, phrase, question, kb, here["token"])
         return
@@ -164,7 +173,7 @@ async def _act(message: Message, api: ApiClient, bot, state: FSMContext, store, 
     # Nothing runs by itself if the phrase was meant for an input that is gone, or if an input was opened since.
     if command and sent_in is None and not m:
         if not re.search(r"\w", rest):
-            await ui.report(message, bot, status, f"{_recognized(phrase)}\n{t(DEFAULT_LANG, f'voice_repeat_{command}')}")
+            await ui.report(message, bot, status, f"{_recognized(phrase)}\n{t(lang(), f'voice_repeat_{command}')}")
             return
         await ui.report(message, bot, status, _recognized(phrase))
         if command == "ask":
@@ -175,7 +184,7 @@ async def _act(message: Message, api: ApiClient, bot, state: FSMContext, store, 
         return
     kb = ui.keyboard([ui.text_button("btn_ask", a="va"), ui.text_button("btn_find", a="vf")],
                      [ui.text_button("btn_cancel", a="vc")])
-    await _offer(message, bot, store, status, phrase, t(DEFAULT_LANG, "voice_what"), kb)
+    await _offer(message, bot, store, status, phrase, t(lang(), "voice_what"), kb)
 
 
 async def press(c) -> None:
@@ -183,7 +192,7 @@ async def press(c) -> None:
     action, message = c.cb.a, c.cq.message
     phrase = await c.store.take_phrase(c.chat, c.msg)
     if not phrase:
-        await c.ack(t(DEFAULT_LANG, "toast_stale_voice"))
+        await c.ack(t(lang(), "toast_stale_voice"))
         return
     text, token = phrase["text"], phrase["token"]
     async with modes.user_lock(c.state, "input"):
@@ -192,12 +201,12 @@ async def press(c) -> None:
         if action in ("vs", "vc") and mine:
             await modes.end_mode(c.state)
     if action == "vc":
-        await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, "voice_cancelled"), None)
+        await ui.edit(c.bot, c.chat, c.msg, t(lang(), "voice_cancelled"), None)
         if mine:
             await modes.close_prompt(c.bot, mine, f"{mine['kind']}_cancel")
         return
     if action == "vs" and not mine:
-        await c.ack(t(DEFAULT_LANG, "toast_stale_voice"))
+        await c.ack(t(lang(), "toast_stale_voice"))
         await ui.edit_markup(c.bot, c.chat, c.msg, None)
         return
     await ui.edit(c.bot, c.chat, c.msg, _recognized(text), None)
@@ -209,7 +218,7 @@ async def press(c) -> None:
     elif time.time() > mine["deadline"]:
         key = f"{mine['kind']}_timeout"
         await modes.close_prompt(c.bot, mine, key)
-        await ui.try_answer(message, t(DEFAULT_LANG, key), ui.again_kb(mine["vid"], mine["ask"]))
+        await ui.try_answer(message, t(lang(), key), ui.again_kb(mine["vid"], mine["ask"]))
     else:
         # Speech recognition ends a phrase with a dot, which is not part of a tag.
         value = text.removesuffix(".") if mine["kind"] == "tag" else text
