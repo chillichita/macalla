@@ -13,7 +13,7 @@ A personal archive of TikTok videos. Send a link, get back what was said.
   <img src="https://img.shields.io/badge/faster--whisper-local-5b7a5e">
   <img src="https://img.shields.io/badge/AI-Claude%20Haiku%205.5-d97757?logo=anthropic&logoColor=white">
   <img src="https://img.shields.io/badge/Docker-Compose-2496ed?logo=docker&logoColor=white">
-  <img src="https://img.shields.io/badge/License-MIT-yellow.svg">
+  <img src="https://img.shields.io/badge/License-All%20rights%20reserved-lightgrey.svg">
 </p>
 
 ## Table of Contents
@@ -138,7 +138,7 @@ macalla/
 ├── docker-compose.yml        → the full stack, no data-store ports
 ├── docker-compose.override.yml → dev: publishes Postgres and Redis on 127.0.0.1
 ├── probe.py                  → standalone pipeline run, no DB/API/bot
-├── LICENSE                   → MIT
+├── LICENSE                   → all rights reserved, evaluation only
 └── README.md
 ```
 
@@ -218,4 +218,4 @@ Lint: `ruff check app tests migrations`. Architecture rules (which layer may imp
 
 ## License
 
-[MIT](LICENSE) © 2026 Macalla
+© 2026 Pozhytkova Polina. All rights reserved. The code is published for viewing and evaluation only: copying, changing or reusing it needs written permission. See [LICENSE](LICENSE).
