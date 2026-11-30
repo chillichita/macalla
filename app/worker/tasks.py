@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import Tag, User, Video, VideoTag
 from app.db.session import get_sync_sessionmaker
+from app.shared.schemas import DEFAULT_LANGUAGE
 from app.shared.tags import MAX_TAGS_PER_VIDEO
 from app.worker.infra import (
     get_redis,
@@ -56,11 +57,11 @@ def _keep_lock(lock, stop: threading.Event) -> None:
 def process_video(video_id: int) -> None:
     """Process the video under its lock; if the lock is busy, raise for an RQ retry or return when none is left."""
     with get_sync_sessionmaker().begin() as s:
-        key = s.execute(select(Video.user_id, Video.url_hash, User.telegram_id)
+        key = s.execute(select(Video.user_id, Video.url_hash, User.telegram_id, User.summary_language)
                         .join(User, User.id == Video.user_id).where(Video.id == video_id)).first()
     if not key:
         return
-    user_id, url_hash, telegram_id = key
+    user_id, url_hash, telegram_id, summary_language = key
     r = get_redis()
     lock = video_lock(r, user_id, url_hash)
     if not lock.acquire():
@@ -84,7 +85,7 @@ def process_video(video_id: int) -> None:
             log.warning("stage of video %s not published: %s", video_id, type(e).__name__)
 
     try:
-        final = _process(video_id, r, announce)
+        final = _process(video_id, r, announce, summary_language or DEFAULT_LANGUAGE)
         # Publish after the commit; a lost event must not change the job result.
         if final:
             try:
@@ -102,7 +103,8 @@ def process_video(video_id: int) -> None:
             pass
 
 
-def _process(video_id: int, r, announce: Callable[[str], None]) -> tuple[str, str | None] | None:
+def _process(video_id: int, r, announce: Callable[[str], None],
+             summary_language: str) -> tuple[str, str | None] | None:
     Session = get_sync_sessionmaker()
     with Session.begin() as s:
         claimed = s.execute(
@@ -124,7 +126,8 @@ def _process(video_id: int, r, announce: Callable[[str], None]) -> tuple[str, st
                 language=p.language, transcript_model=p.transcript_model))
 
     try:
-        res = run(url, existing, on_transcript=save_partial, pace=lambda: pace_download(r), on_stage=announce)
+        res = run(url, existing, on_transcript=save_partial, pace=lambda: pace_download(r), on_stage=announce,
+                  summary_language=summary_language)
     except Exception as e:
         if isinstance(e, PipelineError):
             code = e.code
@@ -149,7 +152,7 @@ def _process(video_id: int, r, announce: Callable[[str], None]) -> tuple[str, st
             row = s.execute(update(Video).where(*_processing(video_id)).values(
                 status="done", error_reason=res.flag, title=res.title, ai_title=res.ai_title, author=res.author,
                 duration_sec=res.duration_sec, transcript=res.transcript, language=res.language,
-                transcript_model=res.transcript_model, ai_summary=res.summary,
+                transcript_model=res.transcript_model, ai_summary=res.summary, original_language=res.original_language,
                 llm_input_tokens=res.input_tokens, llm_output_tokens=res.output_tokens).returning(Video.edited_by_user)).first()
             if row and not row.edited_by_user:
                 attach_ai_tags(s, video_id, user_id, res.tags)
