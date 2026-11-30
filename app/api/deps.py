@@ -45,6 +45,11 @@ def get_queue() -> Queue:
     return Queue(settings.queue_name, connection=Redis.from_url(settings.redis_url, **REDIS_TIMEOUTS))
 
 
+@cache
+def get_ask_queue() -> Queue:
+    return Queue(settings.ask_queue_name, connection=Redis.from_url(settings.redis_url, **REDIS_TIMEOUTS))
+
+
 def get_resolver():
     return resolve_short_link
 
@@ -75,15 +80,25 @@ async def current_user(
     return user
 
 
-async def rate_limited_user(user: User = Depends(current_user), r=Depends(get_redis)) -> User:
-    key = f"rl:links:{user.id}:{int(time.time() // 60)}"
+async def _count_request(r, name: str, limit: int) -> None:
+    """Count one request in the current minute and raise 429 once there are more than limit."""
+    key = f"rl:{name}:{int(time.time() // 60)}"
     try:
         n = await r.incr(key)
         if n == 1:
             await r.expire(key, 60)
-        retry = max(int(await r.ttl(key)), 1) if n > settings.api_rate_limit else 0
+        retry = max(int(await r.ttl(key)), 1) if n > limit else 0
     except (RedisError, OSError):
         raise ApiError(503, "rate_limiter_unavailable")
     if retry:
         raise ApiError(429, "rate_limited", headers={"Retry-After": str(retry)})
+
+
+async def rate_limited_user(user: User = Depends(current_user), r=Depends(get_redis)) -> User:
+    await _count_request(r, f"links:{user.id}", settings.api_rate_limit)
+    return user
+
+
+async def ask_rate_limited_user(user: User = Depends(current_user), r=Depends(get_redis)) -> User:
+    await _count_request(r, f"ask:{user.id}", settings.ask_rate_limit)
     return user

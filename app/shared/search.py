@@ -3,6 +3,8 @@
 import re
 
 MAX_WORDS = 10
+# The API refuses a longer search query.
+SEARCH_MAX = 200
 # Both sides of a comparison are translated with this pair; SEARCH_EXPR in the models repeats it in SQL.
 SIGNS, PLAIN_SIGNS = "ёЁ’ʼ", "еЕ''"
 _TABLE = str.maketrans(SIGNS, PLAIN_SIGNS)
@@ -41,3 +43,10 @@ def stem(word: str) -> str:
         if word.endswith(ending) and len(word) - len(ending) >= MIN_STEM:
             return word[: -len(ending)]
     return word
+
+
+def search_query(text: str) -> str:
+    """Return the text as a search query; one that is too long loses its filler words first and is then cut."""
+    if len(text) <= SEARCH_MAX:
+        return text
+    return (" ".join(query_words(text)[0]) or text)[:SEARCH_MAX]

@@ -8,6 +8,7 @@ STAGES = ("downloading", "transcribing", "summarizing", "retrying")
 PROCESSING_STATUSES = ("pending", "processing")
 Status = Literal["pending", "processing", "done", "error"]
 NOTE_MAX = 4000
+ASK_MAX = 1000
 # This limits manual retries counted in videos.retry_count; the worker's automatic retries must not use that column.
 MAX_RETRIES = 3
 
@@ -90,3 +91,31 @@ class NotePatch(BaseModel):
         if v and "\x00" in v:
             raise ValueError("NUL")
         return v
+
+
+class AskCreate(BaseModel):
+    question: str = Field(max_length=ASK_MAX)
+
+    @field_validator("question")
+    @classmethod
+    def _text(cls, v):
+        # Postgres text cannot hold NUL.
+        if not v.strip() or "\x00" in v:
+            raise ValueError("empty or NUL")
+        return v
+
+
+class QuestionCreated(BaseModel):
+    id: int
+
+
+class QuestionOut(BaseModel):
+    id: int
+    question: str
+    status: str
+    error_reason: str | None = None
+    found: bool | None = None
+    answer: str | None = None
+    video_ids: list[int] | None = None
+    used: int | None = None
+    total: int | None = None

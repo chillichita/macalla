@@ -15,9 +15,9 @@ def with_driver(url: str | URL, driver: str) -> URL:
 # Engines are built lazily: nothing connects at import, and each forked RQ work-horse gets its own pool.
 @cache
 def get_async_sessionmaker() -> async_sessionmaker:
-    return async_sessionmaker(create_async_engine(with_driver(settings.db_url, "asyncpg"), pool_pre_ping=True), expire_on_commit=False)
+    return async_sessionmaker(create_async_engine(with_driver(settings.db_url, "asyncpg"), pool_pre_ping=True, hide_parameters=True), expire_on_commit=False)
 
 
 @cache
 def get_sync_sessionmaker() -> sessionmaker:
-    return sessionmaker(create_engine(with_driver(settings.db_url, "psycopg"), pool_pre_ping=True), expire_on_commit=False)
+    return sessionmaker(create_engine(with_driver(settings.db_url, "psycopg"), pool_pre_ping=True, hide_parameters=True), expire_on_commit=False)

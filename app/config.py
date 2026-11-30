@@ -54,6 +54,17 @@ class Settings(BaseSettings):
     # This cuts the transcript for the prompt only; the database keeps it whole.
     llm_max_input_chars: int = 20000
 
+    # Questions about the archive go to their own queue, so that they do not wait for videos.
+    ask_queue_name: str = "macalla-fast"
+    ask_daily_limit: int = 50  # Per user in any 24 hours.
+    ask_rate_limit: int = 5  # Per user in a minute.
+    # This is the archive text sent with one question, roughly 100 thousand tokens.
+    ask_max_input_chars: int = 200000
+    ask_queue_ttl: int = 60  # A question not taken from the queue within this time is dropped.
+    ask_llm_timeout: int = 50
+    bot_ask_wait: int = 120  # How long the bot waits for an answer, in seconds.
+    bot_ask_timeout: int = 300  # Wait for the text of a question, in seconds.
+
     model_config = {"env_file": ".env", "extra": "ignore"}
 
 

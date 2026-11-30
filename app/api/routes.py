@@ -30,12 +30,13 @@ from app.shared.schemas import (
     VideoList,
     VideoOut,
 )
+from app.shared.search import SEARCH_MAX
 from app.shared.tags import MAX_TAG_LEN, MAX_TAGS_PER_VIDEO, normalize_tags
 
 log = logging.getLogger("macalla.api")
 router = APIRouter()
 
-MAX_QUERY_LEN, MAX_TAG_FILTERS = 200, 10
+MAX_TAG_FILTERS = 10
 
 
 # Call this after the commit; on failure the row goes to error, so that a repeated POST or /retry queues it again.
@@ -152,7 +153,7 @@ async def list_videos(
 ):
     # A tag that normalizes to nothing is rejected, because a dropped filter would return the whole archive.
     if (
-        (q and (len(q) > MAX_QUERY_LEN or "\x00" in q))
+        (q and (len(q) > SEARCH_MAX or "\x00" in q))
         or len(tag) > MAX_TAG_FILTERS
         or any(len(t) > 64 or not normalize_tags([t]) for t in tag)
     ):

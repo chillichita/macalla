@@ -17,7 +17,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Deterministic constraint names let Alembic drop or alter them later.
@@ -119,3 +119,27 @@ class VideoTag(Base):
     origin: Mapped[str] = mapped_column(String)
     # A removed AI link stays in the table, so that a worker re-run does not add it again.
     removed: Mapped[bool] = mapped_column(Boolean, server_default="false")
+
+
+class Question(Base):
+    __tablename__ = "questions"
+    __table_args__ = (
+        CheckConstraint("status in ('pending','done','error')", name="status"),
+        # The daily limit counts the recent questions of one user.
+        Index("ix_questions_user_id_created_at", "user_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    question: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String, server_default="pending")
+    error_reason: Mapped[str | None] = mapped_column(Text)
+    found: Mapped[bool | None] = mapped_column(Boolean)
+    answer: Mapped[str | None] = mapped_column(Text)
+    # Kept as sent to the user, so deleting a video does not change an old answer.
+    video_ids: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
+    used: Mapped[int | None] = mapped_column(Integer)
+    total: Mapped[int | None] = mapped_column(Integer)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(**TS)
