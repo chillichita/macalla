@@ -81,7 +81,7 @@ services:
     volumes:
       - hf_cache:/home/app/.cache/huggingface
 
-  # Answers questions about the archive, so that they do not wait for videos.
+  # Answers questions and recognizes voice messages, so that neither waits for videos.
   fast-worker:
     build:
       context: .
@@ -94,6 +94,7 @@ services:
     command: ["sh", "-c", "exec rq worker --url \"$$REDIS_URL\" \"$$QUEUE_NAME\""]
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+      WHISPER_MODEL: ${WHISPER_MODEL:-base}
       QUEUE_NAME: macalla-fast
       DB_URL: postgresql+psycopg://macalla:${DB_PASSWORD}@postgres:5432/macalla
       REDIS_URL: redis://redis:6379/0
@@ -102,6 +103,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    volumes:
+      - hf_cache:/home/app/.cache/huggingface
 
   bot:
     build:

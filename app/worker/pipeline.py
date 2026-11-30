@@ -231,19 +231,20 @@ def _whisper(audio: Path, out: dict) -> None:
         pass
 
 
-def transcribe(audio: Path, duration: float | None = None) -> tuple[str, str | None]:
+def transcribe(audio: Path, duration: float | None = None, *, min_chars: int = MIN_TRANSCRIPT_CHARS,
+               limit: float | None = None) -> tuple[str, str | None]:
     """Return (text, language), with empty text when there is no speech; raise PipelineError on failure."""
     out: dict = {}
     t = threading.Thread(target=_whisper, args=(audio, out), daemon=True)
     t.start()
     # Slow CPU models need a limit that grows with the video.
-    t.join(max(settings.transcribe_timeout, 2 * (duration or 0)))
+    t.join(limit or max(settings.transcribe_timeout, 2 * (duration or 0)))
     if t.is_alive():
         raise PipelineError("transcribe_timeout")
     if "res" not in out:
         raise PipelineError("transcribe_failed")
     text, language = out["res"]
-    return (text if len(text) >= MIN_TRANSCRIPT_CHARS else ""), language
+    return (text if len(text) >= min_chars else ""), language
 
 
 def as_data(s: str) -> str:
