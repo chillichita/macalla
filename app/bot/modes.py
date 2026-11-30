@@ -12,12 +12,12 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message
 
-from app.bot import results, ui
+from app.bot import ask, results, ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import extract_links
 from app.bot.messages import DEFAULT_LANG, Raw, esc, plural, t
 from app.config import settings
-from app.shared.schemas import NOTE_MAX
+from app.shared.schemas import ASK_MAX, NOTE_MAX
 from app.shared.tags import normalize_tags
 
 log = logging.getLogger("macalla.bot")
@@ -35,10 +35,11 @@ SKIP_SECONDS = 5
 class Mode(StatesGroup):
     note = State()
     tag = State()
+    ask = State()
 
 
-_KIND_STATE = {"note": Mode.note, "tag": Mode.tag}
-TIMEOUT = {"note": "bot_note_timeout", "tag": "bot_tag_timeout"}
+_KIND_STATE = {"note": Mode.note, "tag": Mode.tag, "ask": Mode.ask}
+TIMEOUT = {"note": "bot_note_timeout", "tag": "bot_tag_timeout", "ask": "bot_ask_timeout"}
 
 
 def user_lock(state: FSMContext, name: str) -> asyncio.Lock:
@@ -80,7 +81,7 @@ def _prompt_head(kind: str, vid: int, ask: str | None) -> str:
 
 async def start_input(message: Message, bot, state: FSMContext, kind: str, vid: int, ask: str,
                       ref: tuple[int, int] | None = None) -> None:
-    """Send the prompt for a note or tag text and wait for it."""
+    """Send the prompt for a note, tag or question text and wait for it; a question has no video, so vid is 0."""
     minutes = max(1, math.ceil(getattr(settings, TIMEOUT[kind]) / 60))
     wait = t(DEFAULT_LANG, "mode_wait", n=minutes, word=plural(minutes, t(DEFAULT_LANG, "plural_minute")))
     # A double tap runs two of these at once, and the second must close the first one's prompt.
@@ -117,6 +118,11 @@ async def skipping(message: Message, state: FSMContext) -> bool:
     """Tell whether this text is a leftover part of a note that was refused as too long."""
     until = (await state.get_data()).get("skip_until") or 0
     return time.time() < until and not extract_links(message.text or "", message.entities)
+
+
+async def skip_tail(state: FSMContext) -> None:
+    """Drop the next parts of a text that Telegram split, for a few seconds."""
+    await state.update_data(skip_until=time.time() + SKIP_SECONDS)
 
 
 async def _expire(bot, state: FSMContext, token: int, seconds: float) -> None:
@@ -265,14 +271,14 @@ _NOT_INPUT = F.text.startswith("/") | F.text.in_({ui.MENU_ARCHIVE, ui.MENU_TAGS,
 
 # An earlier version waited for a search word in this state; any message ends it and is then handled as usual.
 @router.message(StateFilter("Mode:search"))
-@router.message(StateFilter(Mode.note, Mode.tag), _NOT_INPUT)
+@router.message(StateFilter(Mode.note, Mode.tag, Mode.ask), _NOT_INPUT)
 async def on_command_in_mode(message: Message, bot, state: FSMContext) -> None:
     """Cancel the wait mode and raise SkipHandler, so that the command still runs."""
     await cancel_input(bot, state)
     raise SkipHandler
 
 
-@router.message(StateFilter(Mode.note, Mode.tag), F.text, ~_NOT_INPUT)
+@router.message(StateFilter(Mode.note, Mode.tag, Mode.ask), F.text, ~_NOT_INPUT)
 async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext, store) -> None:
     text = message.text or ""
     # Parts of one long text are handled concurrently, so only one of them at a time may take the input.
@@ -289,7 +295,7 @@ async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext,
         if time.time() > m["deadline"]:
             # The other parts of a long text must not become searches.
             if len(text) > NOTE_MAX:
-                await state.update_data(skip_until=time.time() + SKIP_SECONDS)
+                await skip_tail(state)
             await expire_input(message, bot, state, m)
             # A link is still taken as a video; other text was meant for the input and must not become a search.
             if extract_links(text, message.entities):
@@ -300,13 +306,25 @@ async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext,
             await close_prompt(bot, m, f"{kind}_link")
             # SkipHandler lets on_text take the links as new videos.
             raise SkipHandler
+        if kind == "ask":
+            if await skipping(message, state):
+                return
+            if len(text.strip()) > ASK_MAX:
+                # The input stays open, so the other parts of a very long text must not become the question.
+                if len(text) > NOTE_MAX:
+                    await skip_tail(state)
+                await ui.try_answer(message, t(DEFAULT_LANG, "ask_too_long", n=ASK_MAX))
+                return
         too_long = kind == "note" and len(text) > NOTE_MAX
         if too_long:
-            await state.update_data(skip_until=time.time() + SKIP_SECONDS)
+            await skip_tail(state)
         # The input is closed before anything is sent, so that no button or later text can act on it during the save.
         await end_mode(state)
     if too_long:
         await ui.try_answer(message, t(DEFAULT_LANG, "note_too_long"), ui.video_kb(m["vid"]))
         await close_prompt(bot, m)
+    elif kind == "ask":
+        await close_prompt(bot, m)
+        await ask.send(message, api, bot, state, message.from_user.id, text.strip())
     else:
         await _save(message, api, bot, state, store, m, text)

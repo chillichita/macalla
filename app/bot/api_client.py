@@ -76,6 +76,12 @@ class ApiClient:
     async def retry_video(self, telegram_id: int, video_id: int) -> dict:
         return await self.request("POST", f"/api/videos/{video_id}/retry", telegram_id)
 
+    async def ask(self, telegram_id: int, question: str) -> dict:
+        return await self.request("POST", "/api/ask", telegram_id, json={"question": question})
+
+    async def get_question(self, telegram_id: int, question_id: int) -> dict:
+        return await self.request("GET", f"/api/questions/{question_id}", telegram_id)
+
     async def close(self) -> None:
         if self._session is not None:
             await self._session.close()

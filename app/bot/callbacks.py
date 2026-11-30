@@ -6,7 +6,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, CallbackQuery
 
-from app.bot import actions, modes, results, ui
+from app.bot import actions, ask, modes, results, ui
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.messages import (
     CARD_MAX,
@@ -174,21 +174,32 @@ async def a_input(c: Ctx, kind: str, ask: str) -> None:
     await modes.start_input(c.cq.message, c.bot, c.state, kind, v["id"], ask, c.screen)
 
 
+async def a_search_text(c: Ctx) -> None:
+    question = await ask.remembered(c.state, c.chat, c.msg)
+    if question:
+        await _results(c, question)
+    else:
+        await actions.open_find(c.cq.message, c.state, c.bot)
+
+
 async def a_write_again(c: Ctx) -> None:
-    ask = ui.ASKS[c.cb.i]
+    prompt = ui.ASKS[c.cb.i]
+    if prompt == "ask_ask":
+        await actions.open_ask(c.cq.message, c.api, c.bot, c.state, c.tg, None)
+        return
     v = await c.done_video()
     if not v:
         return
     # A first note may have been written meanwhile, and asking for one again would overwrite it.
-    if ask == "note_ask":
+    if prompt == "note_ask":
         await actions.open_note(c.cq.message, c.bot, c.state, v)
         return
-    kind = "tag" if ask == "tag_ask" else "note"
+    kind = "tag" if prompt == "tag_ask" else "note"
     screen = ((await c.state.get_data()).get("tag_screens") or {}).get(str(v["id"])) if kind == "tag" else None
     if screen:
         # Another video's tags screen may have been opened since, and only the current one is redrawn.
         await c.state.update_data(tags={"vid": v["id"], "names": ui.tag_names(v)})
-    await modes.start_input(c.cq.message, c.bot, c.state, kind, v["id"], ask, screen)
+    await modes.start_input(c.cq.message, c.bot, c.state, kind, v["id"], prompt, screen)
 
 
 async def a_note_done(c: Ctx) -> None:
@@ -252,8 +263,8 @@ async def _restore(c: Ctx) -> None:
 
 
 async def a_cancel(c: Ctx) -> None:
-    ask = ui.CANCELS[c.cb.i]
-    kind = ask.split("_")[0]
+    prompt = ui.CANCELS[c.cb.i]
+    kind = prompt.split("_")[0]
     m = await modes.get_mode(c.state)
     outcome = "dead"
     if m and m["kind"] == kind and m["msg"] == c.msg:
@@ -266,7 +277,7 @@ async def a_cancel(c: Ctx) -> None:
     if kind == "search":
         markup = None
     else:
-        markup = ui.video_kb(c.cb.v) if outcome == "cancel" else ui.again_kb(c.cb.v, ask)
+        markup = ui.video_kb(c.cb.v) if outcome == "cancel" else ui.again_kb(c.cb.v, prompt)
     # Edit in every case: a prompt whose mode is long gone must close too.
     await ui.edit(c.bot, c.chat, c.msg, t(DEFAULT_LANG, f"{kind}_{outcome}"), markup)
 
@@ -448,6 +459,8 @@ _ACTIONS = {
     "pg": a_page, "fl": a_filter, "ar": a_archive, "op": a_open, "bo": a_send_card, "kv": a_send_card, "ag": a_write_again, "bk": a_back,
     "sw": a_search_word, "st": a_tag_results, "sb": a_to_search,
     "tl": lambda c: _tag_index(c, c.cb.i), "to": a_open_tag, "tb": a_to_tags,
+    "ak": lambda c: actions.ask_search(c.cq.message, c.api, c.bot, c.state, c.tg, c.screen),
+    "aa": lambda c: actions.ask_again(c.cq.message, c.api, c.bot, c.state, c.tg, c.screen), "as": a_search_text,
 }
 
 

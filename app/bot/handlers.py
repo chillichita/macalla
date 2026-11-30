@@ -13,7 +13,7 @@ from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import MAX_LINKS, extract_links, is_unsupported
 from app.bot.messages import DEFAULT_LANG, GREETINGS, THANKS, card_text, t
 from app.config import settings
-from app.shared.schemas import FINAL_STATUSES
+from app.shared.schemas import ASK_MAX, FINAL_STATUSES
 
 log = logging.getLogger("macalla.bot")
 router = Router()
@@ -120,7 +120,8 @@ async def _answer_text(message: Message, api: ApiClient, bot, state: FSMContext,
         key = "thanks_reply" if words[0] in THANKS else "greeting_reply"
         markup = ui.search_word_kb(small_talk.index(words[0]), words[0])
         await message.answer(t(DEFAULT_LANG, key), reply_markup=markup)
-    elif q := text.strip()[:200]:
+    # One character over the limit still tells a question that is too long from one that fits.
+    elif q := text.strip()[: ASK_MAX + 1]:
         await ui.guard(message, modes.open_results(message, api, state, bot, q))
 
 

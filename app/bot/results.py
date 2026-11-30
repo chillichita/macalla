@@ -19,6 +19,7 @@ from app.bot.messages import (
     t,
 )
 from app.shared.schemas import PROCESSING_STATUSES
+from app.shared.search import search_query
 from app.shared.summary import without_label
 
 PAGE = 5
@@ -48,6 +49,15 @@ def _tag_button(i: int, tag: dict):
     return ui.button(t(DEFAULT_LANG, "label_only_tag", tag=name, n=tag["count"]), a="st", i=i)
 
 
+def _ask_row() -> list:
+    return [ui.text_button("btn_ask", a="ak")]
+
+
+def _askable(q: str | None) -> bool:
+    """Tell whether a search can be asked as a question: a tag or a video number is not one."""
+    return bool(q) and not q.startswith("#") and not re.fullmatch(r"[0-9]{1,9}", q.strip())
+
+
 def _paging(action: str, offset: int, total: int, page: int, v: int = 0) -> list:
     nav = []
     if offset > 0:
@@ -58,7 +68,8 @@ def _paging(action: str, offset: int, total: int, page: int, v: int = 0) -> list
 
 
 def results_kb(items: list[dict], offset: int, total: int, selected: int | None, open_id: int | None = None,
-               tags: list[dict] | None = None, back: tuple[str, str] | None = None) -> InlineKeyboardMarkup:
+               tags: list[dict] | None = None, back: tuple[str, str] | None = None,
+               ask: bool = False) -> InlineKeyboardMarkup:
     """selected is the archive filter, None for a search and a tag list; back, as (text key, action), marks a tag list.
 
     open_id is the video a number query names.
@@ -73,7 +84,8 @@ def results_kb(items: list[dict], offset: int, total: int, selected: int | None,
     flag = PAGE_OF_TAG if back else PAGE_OF_FILTER[selected or 0]
     nav = _paging("pg", offset, total, PAGE, flag)
     below = [ui.text_button(back[0], a=back[1])] if back else []
-    return ui.keyboard(top, numbers, nav, *[[_tag_button(i, x)] for i, x in enumerate(tags or [])], below)
+    tag_rows = [[_tag_button(i, x)] for i, x in enumerate(tags or [])]
+    return ui.keyboard(top, numbers, nav, *tag_rows, below, _ask_row() if ask else [])
 
 
 def _found_line(match: dict | None) -> str | None:
@@ -158,7 +170,7 @@ async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: in
 
     async def fetch(at: int) -> dict:
         if q:
-            return await api.search(tg, q, PAGE, at)
+            return await api.search(tg, search_query(q), PAGE, at)
         return await api.list_videos(tg, PAGE, at, **({"status": status} if status else {}))
 
     named = await _named_video(api, tg, q) if q else None
@@ -181,7 +193,8 @@ async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: in
         if empty_archive or not (q or selected):
             await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_empty_archive"), None)
         elif q:
-            await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_none"), None)
+            kb = ui.keyboard(_ask_row()) if _askable(q) else None
+            await ui.edit(bot, chat, msg, t(DEFAULT_LANG, "results_none"), kb)
         else:
             key = "results_no_errors" if errors else "results_idle"
             await ui.edit(bot, chat, msg, t(DEFAULT_LANG, key), ui.keyboard(_filter_row(selected)))
@@ -192,7 +205,8 @@ async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: in
         head = t(DEFAULT_LANG, f"results_head_{FILTERS[selected]}", total=total)
     notes = tuple(t(DEFAULT_LANG, f"search_{x}") for x in ("truncated", "partial") if q and data.get(x))
     text = results_text(items, offset, total, head, search=bool(q), notes=notes)
-    kb = results_kb(items, offset, total, None if q else selected, named["id"] if named else None, tags)
+    kb = results_kb(items, offset, total, None if q else selected, named["id"] if named else None, tags,
+                    ask=_askable(q))
     await ui.edit(bot, chat, msg, f"{hint}\n{text}" if hint else text, kb)
 
 

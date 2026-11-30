@@ -43,9 +43,9 @@ MENU_ARCHIVE, MENU_TAGS = t(DEFAULT_LANG, "btn_archive"), t(DEFAULT_LANG, "btn_b
 # A keyboard sent by an earlier version stays in the chat with this button until a new one replaces it.
 MENU_FIND = t(DEFAULT_LANG, "btn_find")
 # The position of a prompt here is the "i" of the "write again" button.
-ASKS = ("note_ask", "note_append", "note_replace", "tag_ask")
+ASKS = ("note_ask", "note_append", "note_replace", "tag_ask", "ask_ask")
 # The position is the "i" of the Cancel button; the first three are what buttons already in chats carry.
-CANCELS = ("note_ask", "tag_ask", "search", "note_append", "note_replace")
+CANCELS = ("note_ask", "tag_ask", "search", "note_append", "note_replace", "ask_ask")
 UNAVAILABLE = {"queue_unavailable", "rate_limiter_unavailable", "api_unavailable"}
 
 
@@ -145,13 +145,14 @@ def _to_video(vid: int) -> list[Btn]:
     return [button(t(DEFAULT_LANG, "btn_to_video", id=vid), a="kv", v=vid)]
 
 
-def video_kb(vid: int) -> InlineKeyboardMarkup:
-    """The way to the card, for a message about a video that does not show it."""
-    return keyboard(_to_video(vid))
+def video_kb(vid: int) -> InlineKeyboardMarkup | None:
+    """The way to the card, for a message about a video that does not show it; None for one about no video."""
+    return keyboard(_to_video(vid)) if vid else None
 
 
 def again_kb(vid: int, ask: str) -> InlineKeyboardMarkup:
-    return keyboard([text_button("btn_write_again", a="ag", v=vid, i=ASKS.index(ask))], _to_video(vid))
+    # A question belongs to no video.
+    return keyboard([text_button("btn_write_again", a="ag", v=vid, i=ASKS.index(ask))], _to_video(vid) if vid else [])
 
 
 def restore_kb(vid: int, ver: int | None) -> InlineKeyboardMarkup:

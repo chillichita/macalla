@@ -9,6 +9,7 @@ from app.bot import actions, modes, ui
 from app.bot.api_client import ApiClient
 from app.bot.handlers import is_allowed
 from app.bot.messages import DEFAULT_LANG, can_retry, card_text, t
+from app.shared.schemas import ASK_MAX
 
 router = Router()
 
@@ -32,7 +33,14 @@ async def on_search(message: Message, command: CommandObject, api: ApiClient, bo
     if not q:
         await ui.guard(message, actions.open_find(message, state, bot))
         return
-    await ui.guard(message, modes.open_results(message, api, state, bot, q[:200]))
+    await ui.guard(message, modes.open_results(message, api, state, bot, q[: ASK_MAX + 1]))
+
+
+@router.message(Command("ask"))
+async def on_ask(message: Message, command: CommandObject, api: ApiClient, bot, state: FSMContext) -> None:
+    if is_allowed(message):
+        question = (command.args or "").strip()
+        await ui.guard(message, actions.open_ask(message, api, bot, state, message.from_user.id, question))
 
 
 @router.message(F.text == ui.MENU_FIND)
