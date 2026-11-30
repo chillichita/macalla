@@ -1,4 +1,5 @@
 import html
+import math
 import re
 
 from app.shared.schemas import MAX_RETRIES
@@ -8,6 +9,9 @@ DEFAULT_LANG = "ru"
 # A message made of one of these words is answered instead of searched; a button sends the position in both tuples.
 THANKS = ("спасибо", "спс", "дякую", "thanks")
 GREETINGS = ("привет", "здравствуйте", "привіт", "hello", "hi")
+# A voice message that starts with one of these words is run at once.
+VOICE_FIND = ("найди", "покажи", "знайди")
+VOICE_ASK = ("спроси", "подскажи", "спитай")
 
 # parse_mode is HTML: templates are trusted, and t() escapes every str value that is not Raw.
 MESSAGES: dict[str, dict[str, str]] = {
@@ -30,7 +34,8 @@ MESSAGES: dict[str, dict[str, str]] = {
             "/retry 30 — обработать ещё раз после ошибки\n\n"
             "Без номера /note, /tag и /delete открывают архив для выбора видео, а /retry открывает список ошибок.\n"
             "Чтобы сохранить видео, команда не нужна: просто пришлите ссылку.\n"
-            "Чтобы найти видео, тоже: напишите слово или несколько слов."
+            "Чтобы найти видео, тоже: напишите слово или несколько слов.\n"
+            "Голосовое до 30 секунд: «найди …» ищет, «спроси …» задаёт вопрос по архиву."
         ),
         "start": (
             "<b>Macalla</b>\n"
@@ -56,9 +61,23 @@ MESSAGES: dict[str, dict[str, str]] = {
         # These labels may be wider than the "btn_" ones, one to a row.
         "label_search_word": "Искать «{word}»",
         "label_only_tag": "Только с тегом «{tag}» ({n})",
-        "media_hint": "Я понимаю ссылки TikTok и слова для поиска. Пришлите ссылку или напишите слово.",
-        "note_media": "Жду текст заметки для #{id}. Напишите его сообщением или нажмите «Отмена» выше.",
-        "tag_media": "Жду тег для #{id}. Напишите его сообщением или нажмите «Отмена» выше.",
+        "media_hint": "Я понимаю ссылки TikTok, слова для поиска и голосовые. Пришлите ссылку, напишите или скажите слово.",
+        "note_media": "Жду текст заметки для #{id}. Напишите или скажите его, либо нажмите «Отмена» выше.",
+        "tag_media": "Жду тег для #{id}. Напишите или скажите его, либо нажмите «Отмена» выше.",
+        "voice_working": "⏳ Распознаю голосовое…",
+        "voice_recognized": "Распознано: «{text}»",
+        "voice_what": "Что сделать?",
+        "voice_repeat_find": "Скажите ещё раз, что найти.",
+        "voice_repeat_ask": "Скажите ещё раз, что спросить.",
+        "voice_save_note": "Сохранить это в заметку #{id}?",
+        "voice_save_tag": "Добавить это в теги #{id}?",
+        "voice_cancelled": "Отменено.",
+        "toast_stale_voice": "❗ Эти кнопки устарели. Пришлите голосовое ещё раз.",
+        "voice_too_long": "❗ Голосовое длиннее {n} секунд. Запишите короче или напишите текстом.",
+        "voice_too_big": "❗ Голосовое слишком большое. Запишите короче или напишите текстом.",
+        "voice_limit": "❗ Лимит: {limit} голосовых в час. Следующее можно отправить через {wait}. Пока напишите текстом.",
+        "voice_unclear": "❗ Не удалось разобрать речь. Запишите ещё раз или напишите текстом.",
+        "voice_failed": "❗ Не получилось распознать. Пришлите голосовое ещё раз через минуту или напишите текстом.",
         "search_truncated": "Ищу по первым 10 словам запроса.",
         "search_partial": "Все слова вместе не нашлись. Показываю видео, где есть часть из них.",
         "found_title": "Найдено в названии",
@@ -143,7 +162,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ask_cancel": "Вопрос не задан: отменено.",
         "ask_timeout": "❗ Вопрос не задан: время ожидания вышло.",
         "ask_link": "❗ Вопрос не задан: вы прислали ссылку, сохраняю её как новое видео.",
-        "ask_media": "Жду вопрос. Напишите его сообщением или нажмите «Отмена» выше.",
+        "ask_media": "Жду вопрос. Напишите или скажите его, либо нажмите «Отмена» выше.",
         "ask_dead": "❗ Время ввода вышло, вопрос не задан.",
         "wait_hours": "{n} ч",
         "wait_minutes": "{n} мин",
@@ -209,6 +228,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "btn_ask": "Спросить архив",
         "btn_ask_again": "Спросить ещё раз",
         "btn_search_text": "Искать по тексту",
+        "btn_save": "Сохранить",
         "btn_by_tags": "По тегам",
         "btn_to_tags": "◀ К тегам",
         "btn_archive": "Архив",
@@ -342,6 +362,15 @@ def plural(n: int, forms: str) -> str:
     one, few, many = forms.split("|")
     n10, n100 = n % 10, n % 100
     return one if n10 == 1 and n100 != 11 else few if 2 <= n10 <= 4 and not 12 <= n100 <= 14 else many
+
+
+def wait_text(lang: str | None, seconds: int) -> str:
+    """Return how long to wait, rounded up to minutes."""
+    hours, minutes = divmod(max(math.ceil(seconds / 60), 1), 60)
+    parts = [t(lang, "wait_hours", n=hours)] if hours else []
+    if minutes:
+        parts.append(t(lang, "wait_minutes", n=minutes))
+    return " ".join(parts)
 
 
 def hashtag(name: str) -> str:

@@ -8,7 +8,7 @@ from aiogram.fsm.storage.redis import RedisStorage
 from aiogram.types import BotCommand
 from redis.asyncio import Redis
 
-from app.bot import callbacks, commands, events, modes
+from app.bot import callbacks, commands, events, modes, voice
 from app.bot.access import AccessMiddleware
 from app.bot.api_client import ApiClient
 from app.bot.handlers import router
@@ -50,6 +50,8 @@ async def main() -> None:
     store = Store(r)
     dp["api"], dp["store"] = api, store
     await set_menu(bot)
+    # Before polling, so that no voice message of this run is touched.
+    await voice.close_interrupted(bot, store)
     tasks = [asyncio.create_task(events.consume(bot, api, r, store=store)), asyncio.create_task(events.sweep_loop(bot, api, store=store))]
     try:
         await dp.start_polling(bot)

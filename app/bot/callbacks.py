@@ -6,7 +6,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, CallbackQuery
 
-from app.bot import actions, ask, modes, results, ui
+from app.bot import actions, ask, modes, results, ui, voice
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.messages import (
     CARD_MAX,
@@ -26,7 +26,8 @@ log = logging.getLogger("macalla.bot")
 router = Router()
 
 # The video text and the card are read while a note is being typed, and the prompt's own Cancel ends the input itself.
-KEEP_INPUT = {"tv", "kv", "cx"}
+# "vs" and "vc" decide about the input themselves.
+KEEP_INPUT = {"tv", "kv", "cx", "vs", "vc"}
 # After any other button the message no longer shows the note screen or the card that a note change would redraw.
 NOTE_ACTIONS = {"nt", "na", "nw", "ne", "nd", "nu", "tv", "kv"}
 
@@ -459,6 +460,7 @@ _ACTIONS = {
     "pg": a_page, "fl": a_filter, "ar": a_archive, "op": a_open, "bo": a_send_card, "kv": a_send_card, "ag": a_write_again, "bk": a_back,
     "sw": a_search_word, "st": a_tag_results, "sb": a_to_search,
     "tl": lambda c: _tag_index(c, c.cb.i), "to": a_open_tag, "tb": a_to_tags,
+    **dict.fromkeys(voice.BUTTONS, voice.press),
     "ak": lambda c: actions.ask_search(c.cq.message, c.api, c.bot, c.state, c.tg, c.screen),
     "aa": lambda c: actions.ask_again(c.cq.message, c.api, c.bot, c.state, c.tg, c.screen), "as": a_search_text,
 }

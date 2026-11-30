@@ -17,12 +17,13 @@ class ApiClient:
         # The default timeout must outlast the 20 s the API may spend resolving a short link.
         self._base, self._key, self._session, self._timeout = base_url.rstrip("/"), api_key, session, timeout
 
-    async def request(self, method: str, path: str, telegram_id: int, *, json=None, params=None) -> Any:
+    async def request(self, method: str, path: str, telegram_id: int, *, json=None, params=None, data=None) -> Any:
         if self._session is None:
             self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self._timeout))
         headers = {"X-Api-Key": self._key, "X-Telegram-Id": str(telegram_id)}
         try:
-            async with self._session.request(method, self._base + path, headers=headers, json=json, params=params) as r:
+            async with self._session.request(
+                    method, self._base + path, headers=headers, json=json, params=params, data=data) as r:
                 if r.status < 400:
                     return None if r.status == 204 else await r.json(content_type=None)
                 try:
@@ -81,6 +82,13 @@ class ApiClient:
 
     async def get_question(self, telegram_id: int, question_id: int) -> dict:
         return await self.request("GET", f"/api/questions/{question_id}", telegram_id)
+
+    async def post_voice(self, telegram_id: int, audio: bytes) -> dict:
+        # aiohttp sends bytes as application/octet-stream.
+        return await self.request("POST", "/api/voice", telegram_id, data=audio)
+
+    async def get_voice(self, telegram_id: int, voice_id: str) -> dict:
+        return await self.request("GET", f"/api/voice/{voice_id}", telegram_id)
 
     async def close(self) -> None:
         if self._session is not None:

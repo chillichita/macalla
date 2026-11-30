@@ -148,10 +148,13 @@ async def open_tag_index(message: Message, api: ApiClient, state: FSMContext, bo
 
 
 async def open_results(message: Message, api: ApiClient, state: FSMContext, bot, q: str | None, hint: str | None = None,
-                       errors: bool = False) -> None:
-    """End any wait mode, send a new message and turn it into the result list."""
+                       errors: bool = False, tg: int | None = None) -> None:
+    """End any wait mode, send a new message and turn it into the result list.
+
+    tg names the user when message is the bot's own, as under a pressed button.
+    """
     sent = await _searching(message, state)
-    await results.show_results(bot, api, state, message.from_user.id, sent.chat.id, sent.message_id, q, hint=hint,
+    await results.show_results(bot, api, state, tg or message.from_user.id, sent.chat.id, sent.message_id, q, hint=hint,
                                errors=errors)
 
 
@@ -226,18 +229,20 @@ async def _refresh(bot, state: FSMContext, m: dict, v: dict) -> None:
         await ui.try_edit(bot, m["ref"][0], m["ref"][1], ui.tags_text(v), ui.tags_kb(v))
 
 
-async def _save(message: Message, api: ApiClient, bot, state: FSMContext, store, m: dict, text: str) -> None:
+async def save_input(message: Message, api: ApiClient, bot, state: FSMContext, store, m: dict, text: str, tg: int) -> None:
+    """Save the text of a closed note or tag input of user tg and answer below message."""
     # One change of a video at a time: a note save reads the note it replaces, so a parallel one would lose text.
     async with user_lock(state, f"{m['kind']}:{m['vid']}"):
-        await _save_locked(message, api, bot, state, store, m, text)
+        await _save_locked(message, api, bot, state, store, m, text, tg)
 
 
-async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext, store, m: dict, text: str) -> None:
+async def _save_locked(message: Message, api: ApiClient, bot, state: FSMContext, store, m: dict, text: str,
+                       tg: int) -> None:
     kind, vid = m["kind"], m["vid"]
     await ui.edit_markup(bot, m["chat"], m["msg"], None)
     status = await ui.try_answer(message, t(DEFAULT_LANG, f"{kind}_saving"))
     try:
-        v, answer, markup = await _WRITE[kind](api, store, message.from_user.id, m, text)
+        v, answer, markup = await _WRITE[kind](api, store, tg, m, text)
     except _Refused as e:
         failure = str(e)
     except BotApiError as e:
@@ -327,4 +332,4 @@ async def on_mode_text(message: Message, api: ApiClient, bot, state: FSMContext,
         await close_prompt(bot, m)
         await ask.send(message, api, bot, state, message.from_user.id, text.strip())
     else:
-        await _save(message, api, bot, state, store, m, text)
+        await save_input(message, api, bot, state, store, m, text, message.from_user.id)

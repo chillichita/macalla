@@ -8,7 +8,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
-from app.bot import batch, modes, ui
+from app.bot import batch, modes, ui, voice
 from app.bot.api_client import ApiClient, BotApiError
 from app.bot.links import MAX_LINKS, extract_links, is_unsupported
 from app.bot.messages import DEFAULT_LANG, GREETINGS, THANKS, card_text, t
@@ -163,6 +163,9 @@ async def on_media(message: Message, api: ApiClient, bot, store, state: FSMConte
     if not is_allowed(message):
         return
     links = extract_links(message.caption or "", message.caption_entities)
+    if not links and message.voice:
+        await voice.take(message, api, bot, state, store)
+        return
     group = message.media_group_id
     if group is None:
         if links:

@@ -6,6 +6,8 @@ from app.config import settings
 BATCH_TTL = 3600
 # A replaced note can be returned for this long.
 PREV_NOTE_TTL = 86400
+# The messages that wait for a recognition, so that a restart can close them.
+VOICE_WAITING = "macalla:bot:voice:waiting"
 
 
 class Store:
@@ -56,3 +58,25 @@ class Store:
             return {"note": data["note"], "ver": int(data["ver"])}
         except (TypeError, ValueError, KeyError):
             return None
+
+    async def set_phrase(self, chat_id: int, message_id: int, phrase: dict) -> None:
+        """Keep what the buttons under a recognized phrase refer to, no longer than the phrase may live."""
+        value = json.dumps(phrase, ensure_ascii=False)
+        await self._r.set(f"macalla:bot:voice:phrase:{chat_id}:{message_id}", value, ex=settings.voice_result_ttl)
+
+    async def take_phrase(self, chat_id: int, message_id: int) -> dict | None:
+        """Return the phrase of this message and forget it in one step, so that its buttons act once."""
+        raw = await self._r.getdel(f"macalla:bot:voice:phrase:{chat_id}:{message_id}")
+        return json.loads(raw) if raw else None
+
+    async def add_waiting(self, chat_id: int, message_id: int) -> None:
+        await self._r.sadd(VOICE_WAITING, f"{chat_id}:{message_id}")
+        await self._r.expire(VOICE_WAITING, PREV_NOTE_TTL)
+
+    async def end_waiting(self, chat_id: int, message_id: int) -> None:
+        await self._r.srem(VOICE_WAITING, f"{chat_id}:{message_id}")
+
+    async def take_waiting(self) -> list[tuple[int, int]]:
+        found = await self._r.smembers(VOICE_WAITING)
+        await self._r.delete(VOICE_WAITING)
+        return [(int(chat), int(msg)) for chat, msg in (str(x).split(":") for x in found)]

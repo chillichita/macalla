@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import math
 import time
 
 from aiogram.fsm.context import FSMContext
@@ -10,7 +9,7 @@ from aiogram.types import InlineKeyboardMarkup, Message
 
 from app.bot import ui
 from app.bot.api_client import ApiClient, BotApiError
-from app.bot.messages import DEFAULT_LANG, cut, esc, plural, t
+from app.bot.messages import DEFAULT_LANG, cut, esc, plural, t, wait_text
 from app.config import settings
 from app.shared.search import search_query
 
@@ -36,20 +35,12 @@ async def _remember(state: FSMContext, message: Message | None, question: str) -
     await state.update_data(asks=dict(list(asks.items())[-ui.MAX_VIEWS:]))
 
 
-def _wait_text(seconds: int) -> str:
-    hours, minutes = divmod(max(math.ceil(seconds / 60), 1), 60)
-    parts = [t(DEFAULT_LANG, "wait_hours", n=hours)] if hours else []
-    if minutes:
-        parts.append(t(DEFAULT_LANG, "wait_minutes", n=minutes))
-    return " ".join(parts)
-
-
 def _refusal(e: BotApiError) -> str | None:
     """Return why the question was refused, or None for a failure that is worth asking again."""
     if e.code == "daily_limit":
         limit = settings.ask_daily_limit
         return t(DEFAULT_LANG, "ask_daily", limit=limit, word=plural(limit, t(DEFAULT_LANG, "plural_question")),
-                 wait=_wait_text(e.retry_after or 60))
+                 wait=wait_text(DEFAULT_LANG, e.retry_after or 60))
     if e.code == "question_pending":
         return t(DEFAULT_LANG, "ask_pending")
     if e.code == "archive_empty":
