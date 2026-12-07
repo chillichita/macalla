@@ -9,7 +9,6 @@ from bot_support import ALLOWED
 from unit.test_bot_lang_base import (
     RU_BUTTON,
     UK_BUTTON,
-    UK_SUMMARY,
     in_lang,
     lang_harness,
     said,
@@ -95,12 +94,11 @@ def test_language_switch_sends_the_new_bottom_keyboard(monkeypatch):
         assert keyboards([sent]) == [[table("uk")["btn_archive"], table("uk")["btn_by_tags"]]]
 
 
-@pytest.mark.parametrize("button", [f"• {RU_BUTTON}", UK_SUMMARY], ids=["same_language", "summary_only"])
-def test_language_button_that_keeps_the_interface_sends_no_message(monkeypatch, button):
+def test_language_button_that_keeps_the_interface_sends_no_message(monkeypatch):
     with lang_harness(monkeypatch, saved=("ru", "ru")) as h:
         m = screen_of(h)
 
-        result = tap(h, m.id, button)
+        result = tap(h, m.id, f"• {RU_BUTTON}")
 
         assert result.new == []
 

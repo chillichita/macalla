@@ -8,13 +8,13 @@ from app.bot.links import is_unsupported
 from app.bot.messages import (
     Raw,
     display_title,
-    esc,
     lang,
     plural,
     short_reason,
     t,
     use_lang,
 )
+from app.config import settings
 from app.shared.schemas import FINAL_STATUSES
 
 log = logging.getLogger("macalla.bot")
@@ -29,17 +29,32 @@ def _progress(k: int, n: int) -> str:
     return t(lang(), "batch_progress", k=k, n=n, word=plural(n, t(lang(), "plural_link")), bar=ui.progress_bar(k, n))
 
 
+async def _queue(api, tg: int, r: dict, urls: list[str]) -> None:
+    if not urls:
+        return
+    try:
+        await api.defer_links(tg, urls)
+    except BotApiError as lost:
+        log.warning("links not queued: status=%s code=%s", lost.status, lost.code)
+        # Not queued means not accepted, and the summary must not promise them.
+        r["failed"] += len(urls)
+    else:
+        r["rest"] += urls
+
+
 async def _accept(api, store, tg: int, links: list[str]) -> dict:
-    r = {"track": [], "dups": [], "unsupported": 0, "photo": 0, "bad": 0, "failed": 0, "rate": None, "rest": []}
-    for n, url in enumerate(links):
-        if is_unsupported(url):
-            r["unsupported"] += 1
-            continue
+    r = {"track": [], "dups": [], "unsupported": 0, "photo": 0, "bad": 0, "failed": 0, "rest": []}
+    supported = [u for u in links if not is_unsupported(u)]
+    r["unsupported"] = len(links) - len(supported)
+    # What the minute limit cannot take is stored first, because this task is lost with a restart.
+    now, later = supported[:settings.api_rate_limit], supported[settings.api_rate_limit:]
+    await _queue(api, tg, r, later)
+    for n, url in enumerate(now):
         try:
             res = await api.post_link(tg, url)
         except BotApiError as e:
             if e.status == 429 or e.code == "rate_limited":
-                r["rate"], r["rest"] = e.retry_after or 60, links[n:]
+                await _queue(api, tg, r, now[n:])
                 break
             r["photo" if e.code == "photo_unsupported" else "bad" if e.code in BAD_LINK else "failed"] += 1
             continue
@@ -64,9 +79,10 @@ def _summary(r: dict, finals: dict[int, dict], pending: set[int], n_links: int) 
     if r["track"]:
         head = t(lang(), "batch_done", ok=len(ok), n=len(r["track"]))
     else:
-        refused = r["unsupported"] or r["photo"] or r["bad"] or r["failed"] or r["rate"] is not None
+        refused = r["unsupported"] or r["photo"] or r["bad"] or r["failed"] or r["rest"]
         head = t(lang(), "batch_all_dups" if r["dups"] and not refused else "batch_nothing_new")
-    lines = [head]
+    # With everything waiting in the queue, "nothing new" would read as a refusal.
+    lines = [] if r["rest"] and not (r["track"] or r["dups"]) else [head]
     if bad or r["failed"]:
         lines.append(t(lang(), "batch_errors", n=len(bad) + r["failed"]))
     if finals:
@@ -86,10 +102,8 @@ def _summary(r: dict, finals: dict[int, dict], pending: set[int], n_links: int) 
         lines.append(t(lang(), "batch_not_tiktok", n=r["bad"]))
     if pending:
         lines.append(t(lang(), "batch_unfinished", ids=", ".join(f"#{i}" for i in sorted(pending))))
-    if r["rate"] is not None:
-        lines.append("\n" + t(lang(), "batch_rate_limited", ok=n_links - len(r["rest"]), n=n_links, seconds=r["rate"]))
-        # Links are cut because ten full-length ones do not fit into one Telegram message.
-        lines.extend(esc(u[:200]) for u in r["rest"])
+    if r["rest"]:
+        lines.append("\n" + t(lang(), "batch_queued", ok=len(r["track"]) + len(r["dups"]), n=n_links, left=len(r["rest"])))
     return "\n".join(lines)
 
 

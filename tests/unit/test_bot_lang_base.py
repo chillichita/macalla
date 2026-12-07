@@ -24,8 +24,7 @@ from unit.test_bot_ux_a_base import Msg, buttons, lines, plain
 
 COMMANDS = ("start", "search", "ask", "archive", "tags", "errors", "note", "tag", "delete", "retry", "help",
             "language")
-RU_BUTTON, UK_BUTTON = "Бот: Русский", "Бот: Українська"
-RU_SUMMARY, UK_SUMMARY = "Резюме: Русский", "Резюме: Українська"
+RU_BUTTON, UK_BUTTON, EN_BUTTON = "Русский", "Українська", "English"
 # These letters exist in Russian and not in Ukrainian.
 RUSSIAN_LETTERS = re.compile("[ыэъёЫЭЪЁ]")
 
@@ -118,7 +117,7 @@ class LangApi(voice_base.VoiceApi):
     async def patch_settings(self, telegram_id, **fields):
         await self._call("patch_settings", telegram_id)
         assert fields and set(fields) <= {"language", "summary_language"}, fields
-        assert set(fields.values()) <= {"ru", "uk"}, fields
+        assert set(fields.values()) <= {"ru", "uk", "en"}, fields
         self.patches.append((telegram_id, fields))
         self.stored[telegram_id] = {**self._settings(telegram_id), **fields}
         return self._settings(telegram_id)

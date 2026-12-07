@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.api import ask, errors, prefs, voice
+from app.api import ask, deferred, errors, prefs, voice
 from app.api.routes import router
 from app.config import settings
 
@@ -17,6 +17,7 @@ app.include_router(router)
 app.include_router(ask.router)
 app.include_router(voice.router)
 app.include_router(prefs.router)
+app.include_router(deferred.router)
 
 
 @app.get("/health")

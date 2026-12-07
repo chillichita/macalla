@@ -14,17 +14,16 @@ from app.shared.schemas import DEFAULT_LANGUAGE, LANGUAGES
 
 log = logging.getLogger("macalla.bot")
 MENU_COMMANDS = ("start", "search", "ask", "archive", "tags", "errors", "note", "tag", "delete", "retry", "language", "help")
-# The position of a setting is the "v" of its button, the position of a language is the "i".
+# One choice sets both; the position of a language is the "i" of its button.
 SETTINGS = ("language", "summary_language")
-_BUTTON_KEYS = ("btn_lang_bot", "btn_lang_summary")
-_TOASTS = ("toast_lang_bot", "toast_lang_summary")
 # Connection of a bot -> chat -> the language of the menu set for it; two bots with one token compare equal.
 _menus: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 
 
 def from_telegram(code: str | None) -> str:
     """Return the language to start with for a Telegram language code."""
-    return "ru" if (code or "").split("-")[0].lower() == "ru" else DEFAULT_LANGUAGE
+    code = (code or "").split("-")[0].lower()
+    return code if code in LANGUAGES else "en"
 
 
 def menu(code: str) -> list[BotCommand]:
@@ -69,9 +68,10 @@ class LanguageMiddleware(BaseMiddleware):
             api = data["api"]
             settings = await api.get_settings(user.id)
             code = settings.get("language") or code
-            missing = {k: from_telegram(user.language_code) for k in SETTINGS if not settings.get(k)}
-            if missing:
-                await api.patch_settings(user.id, **missing)
+            # Summaries follow the language of the bot, also for a user who once chose them apart.
+            changed = {k: code for k in SETTINGS if settings.get(k) != code}
+            if changed:
+                await api.patch_settings(user.id, **changed)
             known = True
         # The update must still be answered, so an unsaved choice is only used.
         except Exception as e:
@@ -82,17 +82,14 @@ class LanguageMiddleware(BaseMiddleware):
 
 
 def screen(settings: dict) -> tuple[str, InlineKeyboardMarkup]:
-    chosen = (settings.get("language") or lang(), settings.get("summary_language") or DEFAULT_LANGUAGE)
-    rows = []
-    for v, key in enumerate(_BUTTON_KEYS):
-        row = []
-        for i, code in enumerate(LANGUAGES):
-            label = t(lang(), key, name=Raw(t(lang(), f"lang_button_{code}")))
-            if code == chosen[v]:
-                label = t(lang(), "btn_selected", label=Raw(label))
-            row.append(ui.button(label, a="lg", v=v, i=i))
-        rows.append(row)
-    return t(lang(), "language_screen"), ui.keyboard(*rows)
+    chosen = settings.get("language") or lang()
+    row = []
+    for i, code in enumerate(LANGUAGES):
+        label = t(lang(), f"lang_button_{code}")
+        if code == chosen:
+            label = t(lang(), "btn_selected", label=Raw(label))
+        row.append(ui.button(label, a="lg", v=0, i=i))
+    return t(lang(), "language_screen"), ui.keyboard(row)
 
 
 async def show(message: Message, api: ApiClient) -> None:
@@ -103,13 +100,12 @@ async def show(message: Message, api: ApiClient) -> None:
 async def press(c) -> None:
     """Handle a button of the /language screen; c is the context of the pressed button."""
     code = LANGUAGES[c.cb.i]
-    settings = await c.api.patch_settings(c.tg, **{SETTINGS[c.cb.v]: code})
-    switched = c.cb.v == 0 and code != lang()
-    if c.cb.v == 0:
-        use_lang(code)
-        await show_menu(c.bot, c.tg, code)
-    await c.ack(t(lang(), _TOASTS[c.cb.v]))
+    switched = code != lang()
+    settings = await c.api.patch_settings(c.tg, **dict.fromkeys(SETTINGS, code))
+    use_lang(code)
+    await show_menu(c.bot, c.tg, code)
+    await c.ack(t(lang(), "toast_lang_bot"))
     await ui.edit(c.bot, c.chat, c.msg, *screen(settings))
     # The bottom buttons change only when a message brings them.
     if switched:
-        await ui.try_answer(c.cq.message, t(lang(), _TOASTS[0]), ui.reply_kb())
+        await ui.try_answer(c.cq.message, t(lang(), "toast_lang_bot"), ui.reply_kb())

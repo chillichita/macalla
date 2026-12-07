@@ -31,6 +31,24 @@ def pytest_collection_modifyitems(items):
     items.sort(key=lambda i: i.get_closest_marker("slow") is not None)
 
 
+class FakeQueue:
+    """The API side of the deferred links, to mix into a fake client."""
+
+    @property
+    def deferred(self):
+        return self.__dict__.setdefault("_deferred", {})
+
+    async def defer_links(self, tg, urls):
+        self.deferred.setdefault(tg, []).extend(urls)
+
+    async def first_link(self, tg):
+        urls = self.deferred.get(tg)
+        return {"id": 1, "url": urls[0]} if urls else None
+
+    async def drop_link(self, tg, link_id):
+        self.deferred[tg].pop(0)
+
+
 class FakeStore:
     def __init__(self):
         self.msgs, self.batch, self.prev, self.back = {}, set(), {}, set()

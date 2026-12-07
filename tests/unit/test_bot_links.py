@@ -3,10 +3,10 @@ from types import SimpleNamespace
 import pytest
 
 
-def test_max_links_is_10():
+def test_max_links_is_50():
     from app.bot.links import MAX_LINKS
 
-    assert MAX_LINKS == 10
+    assert MAX_LINKS == 50
 
 
 def test_extract_links_plain_url_is_returned():

@@ -74,8 +74,10 @@ def cut(text: str, n: int, *, collapse: bool = False, rstrip: bool = True) -> st
 
 
 def plural(n: int, forms: str) -> str:
-    """Return the Russian plural form for n from a 'one|few|many' string."""
+    """Return the plural form for n from a 'one|few|many' string, by the rules of the current language."""
     one, few, many = forms.split("|")
+    if lang() == "en":
+        return one if n == 1 else many
     n10, n100 = n % 10, n % 100
     return one if n10 == 1 and n100 != 11 else few if 2 <= n10 <= 4 and not 12 <= n100 <= 14 else many
 

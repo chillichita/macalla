@@ -8,7 +8,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 from bot_support import ALLOWED, STRANGER, FakeApi, api_error, make_video
-from conftest import FakeStore
+from conftest import FakeQueue, FakeStore
 
 CHAT = ALLOWED
 
@@ -541,8 +541,8 @@ def test_batch_summary_names_saved_failed_duplicate_unsupported_and_sends_no_car
     assert store.batch == set()
 
 
-def test_batch_rate_limit_lists_the_links_that_were_not_accepted():
-    class BApi:
+def test_batch_rate_limit_queues_the_links_that_were_not_accepted():
+    class BApi(FakeQueue):
         async def post_link(self, tg, url):
             if url.endswith("c"):
                 raise api_error("rate_limited", 429, retry_after=17)
@@ -554,12 +554,13 @@ def test_batch_rate_limit_lists_the_links_that_were_not_accepted():
         async def mark_notified(self, tg, vid):
             pass
 
-    bot = Bot()
+    store, bot = FakeStore(), Bot()
 
-    run_batch(BApi(), FakeStore(), bot, [TT + "a", TT + "b", TT + "c", TT + "d"])
+    api = BApi()
+    run_batch(api, store, bot, [TT + "a", TT + "b", TT + "c", TT + "d"])
 
-    final = bot.edits[-1]["text"]
-    assert "Принято 2 из 4 ссылок. Остальные пришлите через 17 с:" in final and final.endswith(TT + "d")
+    assert "Принято 2 из 4 ссылок. Остальные 2 в очереди" in bot.edits[-1]["text"]
+    assert list(api.deferred.values()) == [[TT + "c", TT + "d"]]
 
 
 def test_batch_gives_up_waiting_and_releases_unfinished_videos_for_the_sweep(monkeypatch):
@@ -626,16 +627,17 @@ def test_batch_marks_nothing_when_the_summary_can_be_neither_edited_nor_sent():
     assert api.marked == [] and store.batch == set()
 
 
-def test_batch_summary_with_ten_huge_rate_limited_links_fits_the_telegram_limit():
-    api = SimpleNamespace(post_link=AsyncMock(side_effect=api_error("rate_limited", 429, retry_after=17)))
-    bot = Bot()
-    links = [(f"{TT}{i}/" + "x" * 2048)[:2048] for i in range(10)]
+def test_batch_summary_with_fifty_huge_rate_limited_links_fits_the_telegram_limit():
+    api = SimpleNamespace(post_link=AsyncMock(side_effect=api_error("rate_limited", 429, retry_after=17)),
+                          defer_links=AsyncMock())
+    store, bot = FakeStore(), Bot()
+    links = [(f"{TT}{i}/" + "x" * 2048)[:2048] for i in range(50)]
 
-    run_batch(api, FakeStore(), bot, links)
+    run_batch(api, store, bot, links)
 
-    final = bot.edits[-1]["text"]
-    assert len(final) <= 4096
-    assert all(u[:200] in final for u in links)
+    assert len(bot.edits[-1]["text"]) <= 4096
+    # Those over the minute limit are stored first, then the ones the limit refused.
+    assert [c.args for c in api.defer_links.await_args_list] == [(ALLOWED, links[10:]), (ALLOWED, links[:10])]
 
 
 def test_progress_bar_and_plural_in_the_progress_text():

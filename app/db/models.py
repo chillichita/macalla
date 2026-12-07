@@ -35,7 +35,7 @@ SEARCH_EXPR = (
     " || coalesce(transcript, '') || ' '"
     # The source label of a summary is left out, or a search for "speech" would find nearly every video.
     " || regexp_replace(coalesce(ai_summary, ''),"
-    " '^(По речи и описанию|По речи|По описанию|За мовленням і описом|За мовленням|За описом): ', '') || ' '"
+    " '^(По речи и описанию|По речи|По описанию|За мовленням і описом|За мовленням|За описом|Based on speech and description|Based on speech|Based on the description): ', '') || ' '"
     " || coalesce(user_note, ''),"
     " 'ёЁ’ʼ', 'еЕ'''''))"
 )
@@ -147,4 +147,16 @@ class Question(Base):
     total: Mapped[int | None] = mapped_column(Integer)
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(**TS)
+
+
+class DeferredLink(Base):
+    """A link the rate limit refused, waiting to be posted again."""
+
+    __tablename__ = "deferred_links"
+    __table_args__ = (Index("ix_deferred_links_user_id_id", "user_id", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    url: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(**TS)

@@ -8,10 +8,10 @@ STAGES = ("downloading", "transcribing", "summarizing", "retrying")
 PROCESSING_STATUSES = ("pending", "processing")
 Status = Literal["pending", "processing", "done", "error"]
 NOTE_MAX = 4000
-LANGUAGES = ("ru", "uk")
+LANGUAGES = ("ru", "uk", "en")
 # An unchosen setting reads as this one.
 DEFAULT_LANGUAGE = "uk"
-Language = Literal["ru", "uk"]
+Language = Literal["ru", "uk", "en"]
 ASK_MAX = 1000
 # This limits manual retries counted in videos.retry_count; the worker's automatic retries must not use that column.
 MAX_RETRIES = 3
@@ -25,6 +25,28 @@ class LinkCreate(BaseModel):
     url: str = Field(max_length=8192)
     # Never accept user_id from the client.
     source: str = "tiktok"
+
+
+class DeferredCreate(BaseModel):
+    # One message holds at most this many links.
+    urls: list[Annotated[str, Field(min_length=1, max_length=8192)]] = Field(min_length=1, max_length=50)
+
+    @field_validator("urls")
+    @classmethod
+    def _no_nul(cls, v):
+        # Postgres text cannot hold NUL.
+        if any("\x00" in url for url in v):
+            raise ValueError("NUL")
+        return v
+
+
+class DeferredLinkOut(BaseModel):
+    id: int
+    url: str
+
+
+class DeferredNext(BaseModel):
+    item: DeferredLinkOut | None = None
 
 
 class LinkResult(BaseModel):

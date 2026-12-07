@@ -37,7 +37,7 @@ def home(lang: str, total: int) -> list[str]:
     return said(lang, "start", max=MAX_LINKS, meta=Raw(meta))
 
 
-@pytest.mark.parametrize("code,expected", [("ru", "ru"), ("uk", "uk"), ("en", "uk"), ("de", "uk"), (None, "uk")])
+@pytest.mark.parametrize("code,expected", [("ru", "ru"), ("uk", "uk"), ("en", "en"), ("de", "en"), (None, "en")])
 def test_middleware_new_user_saves_both_languages_from_telegram_and_answers_in_it(monkeypatch, code, expected):
     with lang_harness(monkeypatch) as h:
         new = say(h, "/help", code=code)
@@ -48,11 +48,11 @@ def test_middleware_new_user_saves_both_languages_from_telegram_and_answers_in_i
 
 @pytest.mark.parametrize(
     "saved,code,after",
-    [(("uk", None), "ru", ("uk", "ru")), ((None, "uk"), "ru", ("ru", "uk")), (("ru", None), "en", ("ru", "uk")),
-     ((None, "ru"), "uk", ("uk", "ru"))],
-    ids=["summary_empty", "language_empty", "summary_empty_other_telegram", "language_empty_uk"],
+    [(("uk", None), "ru", ("uk", "uk")), ((None, "uk"), "ru", ("ru", "ru")), (("ru", None), "en", ("ru", "ru")),
+     (("uk", "ru"), "ru", ("uk", "uk"))],
+    ids=["summary_empty", "language_empty", "summary_empty_other_telegram", "chosen_apart"],
 )
-def test_middleware_fills_only_the_empty_setting(monkeypatch, saved, code, after):
+def test_middleware_makes_the_summary_language_follow_the_bot(monkeypatch, saved, code, after):
     with lang_harness(monkeypatch, saved=saved) as h:
         new = say(h, "/help", code=code)
 
@@ -60,7 +60,7 @@ def test_middleware_fills_only_the_empty_setting(monkeypatch, saved, code, after
         assert help_lines(new) == said(after[0], "help")
 
 
-@pytest.mark.parametrize("saved,code", [(("uk", "ru"), "ru"), (("ru", "uk"), "uk"), (("uk", "uk"), None)])
+@pytest.mark.parametrize("saved,code", [(("uk", "uk"), "ru"), (("ru", "ru"), "uk"), (("uk", "uk"), None)])
 def test_middleware_saved_choice_wins_over_telegram_and_is_not_changed(monkeypatch, saved, code):
     with lang_harness(monkeypatch, saved=saved) as h:
         new = say(h, "/help", code=code)
@@ -136,7 +136,7 @@ def test_middleware_stranger_costs_no_settings_request(monkeypatch):
         assert set(h.api.reads) == {ALLOWED}
 
 
-@pytest.mark.parametrize("code,expected", [("ru", "ru"), ("uk", "uk"), ("en", "uk"), (None, "uk")])
+@pytest.mark.parametrize("code,expected", [("ru", "ru"), ("uk", "uk"), ("en", "en"), (None, "en")])
 def test_middleware_settings_not_readable_answers_in_the_telegram_language_without_saving(monkeypatch, code, expected):
     saved = ("uk", "uk") if expected == "ru" else ("ru", "ru")
     with lang_harness(monkeypatch, saved=saved) as h:
@@ -148,7 +148,7 @@ def test_middleware_settings_not_readable_answers_in_the_telegram_language_witho
         assert h.api.reads and h.api.patches == [] and h.api.saved() == saved
 
 
-@pytest.mark.parametrize("code,expected", [("ru", "ru"), ("en", "uk")])
+@pytest.mark.parametrize("code,expected", [("ru", "ru"), ("en", "en")])
 def test_middleware_settings_not_writable_answers_in_the_telegram_language(monkeypatch, code, expected):
     with lang_harness(monkeypatch) as h:
         h.api.errors["patch_settings"] = api_error("internal_error", 500)
@@ -174,7 +174,7 @@ def test_middleware_first_contact_by_a_button_chooses_the_language_too(monkeypat
     with lang_harness(monkeypatch, video(4)) as h:
         shown = old_button(h, "m:ar:0:0")
 
-        press(h, shown, "m:ar:0:0", code="en")
+        press(h, shown, "m:ar:0:0", code="uk")
 
         assert h.api.saved() == ("uk", "uk")
         assert h.lines(shown)[0] == said("uk", "results_head_all", total=1)[0]

@@ -116,7 +116,7 @@ def test_batch_of_only_known_videos_says_they_are_all_in_the_archive():
         (api_error("photo_unsupported"), "Посты с фото"),
         (api_error("resolve_failed", 502), None),
         (api_error("api_unavailable", 0), None),
-        (api_error("rate_limited", 429, retry_after=17), "Остальные пришлите через 17 с"),
+        (api_error("rate_limited", 429, retry_after=17), "Остальные 1 в очереди"),
     ],
     ids=["host", "url", "photo", "resolve", "unavailable", "rate_limit"],
 )
@@ -141,12 +141,20 @@ def test_batch_of_known_videos_and_another_platform_says_nothing_new_was_added()
 
 
 @pytest.mark.parametrize(
-    "error", [api_error("host_not_allowed"), api_error("rate_limited", 429, retry_after=17)], ids=["host", "rate_limit"]
+    "error", [api_error("host_not_allowed")], ids=["host"]
 )
 def test_batch_with_nothing_accepted_says_nothing_new_was_added_and_has_no_buttons(error):
     bot = run_batch([error] * 4)
 
     assert_header(final_lines(bot), NOTHING_NEW)
+    assert number_rows(bot.edits[-1].get("reply_markup")) == []
+
+
+def test_batch_entirely_queued_says_so_without_calling_it_nothing_new():
+    bot = run_batch([api_error("rate_limited", 429, retry_after=17)] * 4)
+
+    shown = final_lines(bot)
+    assert not any(NOTHING_NEW in line for line in shown) and any("в очереди" in line for line in shown)
     assert number_rows(bot.edits[-1].get("reply_markup")) == []
 
 

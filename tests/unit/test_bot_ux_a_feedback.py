@@ -132,13 +132,15 @@ def test_link_intake_error_replaces_the_accepting_message(code, status, expected
     assert m.sent == ACCEPTING and plain(m.text) == expected
 
 
-def test_link_intake_rate_limit_replaces_the_accepting_message_and_stops():
+def test_link_intake_rate_limit_replaces_the_accepting_message_and_queues_the_rest():
     w = intake(link(31), api_error("rate_limited", 429, retry_after=23), link(33))
 
     new = w.say(" ".join(TT + c for c in "abc"))
 
     assert len(new) == 2 and len(w.api.names("post_link")) == 2
-    assert plain(new[1].text) == "❗ Лимит запросов. Подождите 23 с и пришлите остальные ссылки (2 шт.)"
+    assert plain(new[1].text) == (
+        "⏳ Слишком много ссылок сразу. Остальные (2 шт.) в очереди: приму их сам и пришлю карточки.")
+    assert w.api.deferred == {ALLOWED: [TT + "b", TT + "c"]}
 
 
 @pytest.mark.parametrize(
@@ -195,9 +197,9 @@ def test_link_intake_dropped_links_notice_starts_with_the_error_icon(monkeypatch
     from app.config import settings
 
     monkeypatch.setattr(settings, "bot_batch_threshold", 100)
-    w = intake(*[link(i) for i in range(1, 11)])
+    w = intake(*[link(i) for i in range(1, 51)])
 
-    new = w.say(" ".join(f"{TT}{i}" for i in range(12)))
+    new = w.say(" ".join(f"{TT}{i}" for i in range(52)))
 
     notice = [line for m in new for line in lines(m.text) if "отброшен" in line]
     assert len(notice) == 1 and notice[0].startswith("❗")

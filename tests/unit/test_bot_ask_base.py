@@ -59,7 +59,7 @@ NOT_FOUND_AT_ALL = "В резюме и заметках не нашёл. Спр�
 FAILED = "❗ Не получилось ответить. Спросите ещё раз через минуту."
 DAILY = "❗ Лимит: 50 вопросов за 24 часа. Следующий можно задать через 3 ч 20 мин."
 RATE = "❗ Лимит запросов. Подождите 42 с"
-STILL_ANSWERING = "⏳ Ещё отвечаю на прошлый вопрос. Дождитесь ответа и спросите снова."
+STILL_ANSWERING = "❗ Ещё отвечаю на прошлый вопрос. Дождитесь ответа и спросите снова."
 NOTHING_TO_ASK = "Спрашивать пока не о чем: нет готовых видео и заметок. Пришлите ссылку на TikTok."
 TOO_LONG = "❗ Вопрос слишком длинный: не больше 1000 символов. Напишите короче."
 CANCELLED = "Вопрос не задан: отменено."
@@ -281,6 +281,7 @@ def harness(monkeypatch, *videos, uid=ALLOWED):
     monkeypatch.setattr(bot_main, "Redis", SimpleNamespace(from_url=lambda *a, **kw: kv))
     monkeypatch.setattr(bot_main.events, "consume", idle)
     monkeypatch.setattr(bot_main.events, "sweep_loop", idle)
+    monkeypatch.setattr(bot_main.deferred, "drain", idle)
     monkeypatch.setattr(asyncio, "sleep", sleep)
     module = sys.modules.get("app.bot.ask")
     if module is not None and getattr(module, "sleep", None) is REAL_SLEEP:

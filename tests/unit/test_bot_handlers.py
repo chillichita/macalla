@@ -56,6 +56,7 @@ def make_api(results=None):
 
     api.post_link = AsyncMock(side_effect=post_link)
     api.request = AsyncMock()
+    api.defer_links = AsyncMock()
     return api
 
 
@@ -199,18 +200,18 @@ def test_on_text_text_link_entity_is_sent():
     assert [c.args[1] for c in api.post_link.await_args_list] == [TT + "hidden"]
 
 
-def test_on_text_more_than_10_links_only_10_sent_and_reply_notes_dropped():
-    many = make_message("\n".join(f"{TT}{i}" for i in range(12)))
-    exact = make_message("\n".join(f"{TT}{i}" for i in range(10)))
-    api12, api10 = make_api(), make_api()
+def test_on_text_more_than_50_links_only_50_sent_and_reply_notes_dropped():
+    many = make_message("\n".join(f"{TT}{i}" for i in range(52)))
+    exact = make_message("\n".join(f"{TT}{i}" for i in range(50)))
+    api52, api50 = make_api(), make_api()
 
-    run_text(many, api12)
-    run_text(exact, api10)
+    run_text(many, api52)
+    run_text(exact, api50)
 
-    assert api12.post_link.await_count == 10
-    assert api10.post_link.await_count == 10
+    assert api52.post_link.await_count == 50
+    assert api50.post_link.await_count == 50
     assert len(sent(many)) == len(sent(exact)) + 1
-    assert f"{TT}10" not in "".join(sent(many)) and f"{TT}11" not in "".join(sent(many))
+    assert f"{TT}50" not in "".join(sent(many)) and f"{TT}51" not in "".join(sent(many))
 
 
 @pytest.mark.parametrize(
@@ -305,7 +306,7 @@ def test_router_is_aiogram_router():
     assert isinstance(router, Router)
 
 
-def test_on_text_rate_limit_on_second_link_stops_third_and_reports_wait_and_first_result():
+def test_on_text_rate_limit_on_second_link_queues_the_rest_and_reports_the_first_result():
     msg = make_message(f"{TT}a {TT}b {TT}c")
     api = make_api([link_result(31), api_error("rate_limited", 429, retry_after=23)])
 
@@ -315,7 +316,7 @@ def test_on_text_rate_limit_on_second_link_stops_third_and_reports_wait_and_firs
     out = sent(msg)
     assert len(out) == 2
     assert "31" in out[0]
-    assert "23" in out[1] and "подождите" in out[1].lower() and "2" in out[1]
+    assert "в очереди" in out[1] and "2" in out[1]
 
 
 @pytest.mark.parametrize(

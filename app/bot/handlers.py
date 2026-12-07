@@ -70,8 +70,9 @@ async def on_help(message: Message) -> None:
         await ui.send_help(message)
 
 
-async def _link_reply(api: ApiClient, tg: int, url: str, left: int) -> tuple[str, object, int | None, bool]:
+async def _link_reply(api: ApiClient, tg: int, urls: list[str]) -> tuple[str, object, int | None, bool]:
     """Post one link; return the answer, its keyboard, the video whose result replaces it, and whether to go on."""
+    url = urls[0]
     try:
         res = await api.post_link(tg, url)
         vid = res["id"]
@@ -94,19 +95,29 @@ async def _link_reply(api: ApiClient, tg: int, url: str, left: int) -> tuple[str
                 "post_link failed: status=%s code=%s", e.status, e.code)
         # A False flag means the rate limit was hit, so the remaining links must not be sent.
         if e.status == 429 or e.code == "rate_limited":
-            return t(lang(), "rate_limited", seconds=e.retry_after or 60, left=left), None, None, False
+            rest = [u for u in urls if not is_unsupported(u)]
+            try:
+                await api.defer_links(tg, rest)
+            except BotApiError as lost:
+                log.warning("links not queued: status=%s code=%s", lost.status, lost.code)
+                return t(lang(), _error_key(lost)), None, None, False
+            text = t(lang(), "rate_limited", left=len(rest))
+            if len(rest) < len(urls):
+                text += "\n" + t(lang(), "link_unsupported")
+            return text, None, None, False
         return t(lang(), _error_key(e)), None, None, True
     except Exception as e:
         log.error("post_link crashed: %s", type(e).__name__)
         return t(lang(), "err_internal"), None, None, True
 
 
-async def _one_link(message: Message, api: ApiClient, bot, store, url: str, left: int) -> bool:
-    if is_unsupported(url):
+async def _one_link(message: Message, api: ApiClient, bot, store, urls: list[str]) -> bool:
+    """Handle the first of the links; the others are those that a rate limit would leave unsent."""
+    if is_unsupported(urls[0]):
         await ui.try_answer(message, t(lang(), "link_unsupported"))
         return True
     sent = await ui.try_answer(message, t(lang(), "receiving"))
-    text, markup, vid, go_on = await _link_reply(api, message.from_user.id, url, left)
+    text, markup, vid, go_on = await _link_reply(api, message.from_user.id, urls)
     if vid is not None:
         await store.forget_msg(vid)
     shown = await ui.report(message, bot, sent, text, markup)
@@ -146,8 +157,8 @@ async def on_text(message: Message, api: ApiClient, bot, store, state: FSMContex
     if len(todo) >= settings.bot_batch_threshold:
         batch.start(bot, api, store, message.from_user.id, message.chat.id, todo)
     else:
-        for n, url in enumerate(todo):
-            if not await _one_link(message, api, bot, store, url, len(todo) - n):
+        for n in range(len(todo)):
+            if not await _one_link(message, api, bot, store, todo[n:]):
                 break
     if dropped > 0:
         await message.answer(t(lang(), "dropped", max=MAX_LINKS, dropped=dropped))

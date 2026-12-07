@@ -1,8 +1,8 @@
 import re
 from urllib.parse import urlsplit
 
-# The API allows 10 POST /api/links per minute.
-MAX_LINKS = 10
+# More than the API takes in a minute: the rest waits in the queue of deferred links.
+MAX_LINKS = 50
 UNSUPPORTED_HOSTS = ("youtube.com", "youtu.be", "instagram.com", "instagr.am")
 
 _URL = re.compile(r"https?://\S+")

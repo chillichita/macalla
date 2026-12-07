@@ -42,6 +42,15 @@ class ApiClient:
     async def post_link(self, telegram_id: int, url: str) -> dict:
         return await self.request("POST", "/api/links", telegram_id, json={"url": url, "source": "tiktok"})
 
+    async def defer_links(self, telegram_id: int, urls: list[str]) -> None:
+        await self.request("POST", "/api/deferred", telegram_id, json={"urls": urls})
+
+    async def first_link(self, telegram_id: int) -> dict | None:
+        return (await self.request("GET", "/api/deferred", telegram_id))["item"]
+
+    async def drop_link(self, telegram_id: int, link_id: int) -> None:
+        await self.request("DELETE", f"/api/deferred/{link_id}", telegram_id)
+
     async def get_video(self, telegram_id: int, video_id: int) -> dict:
         return await self.request("GET", f"/api/videos/{video_id}", telegram_id)
 

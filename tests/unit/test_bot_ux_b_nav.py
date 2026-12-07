@@ -4,7 +4,7 @@ import pytest
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from bot_support import ALLOWED, api_error
-from conftest import FakeStore
+from conftest import FakeQueue, FakeStore
 
 from unit.test_bot_ux import Bot as BatchBot
 from unit.test_bot_ux import lr
@@ -364,7 +364,7 @@ def test_summary_number_during_a_server_failure_toasts_and_keeps_the_summary():
     assert_summary_untouched(w, kb)
 
 
-class BatchApi:
+class BatchApi(FakeQueue):
     """post_link returns or raises the next prepared result; get_video reads the final states."""
 
     def __init__(self, accepted, *videos):

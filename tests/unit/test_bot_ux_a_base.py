@@ -14,7 +14,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 from bot_support import ALLOWED, api_error, make_video
-from conftest import FakeStore
+from conftest import FakeQueue, FakeStore
 
 OTHER = 222
 CARD = 50
@@ -141,7 +141,7 @@ class Bot:
         return self.chat.add(kw.get("text", text), kw.get("reply_markup"))
 
 
-class Api:
+class Api(FakeQueue):
     """Fake API that keeps videos per owner; errors[name] raises and before[name] is awaited first."""
 
     def __init__(self, *videos, owner=ALLOWED):

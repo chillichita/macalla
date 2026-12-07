@@ -72,7 +72,7 @@ def test_patch_settings_leaves_the_other_field_as_it_was(api, change, after):
     "kwargs",
     [
         {"json": {}},
-        {"json": {"language": "en"}},
+        {"json": {"language": "de"}},
         {"json": {"language": "RU"}},
         {"json": {"language": ""}},
         {"json": {"language": None}},
@@ -81,7 +81,7 @@ def test_patch_settings_leaves_the_other_field_as_it_was(api, change, after):
         {"json": {"summary_language": "ua"}},
         {"json": {"summary_language": None}},
         {"json": {"unknown": "uk"}},
-        {"json": {"language": "uk", "summary_language": "en"}},
+        {"json": {"language": "uk", "summary_language": "de"}},
         {"json": ["uk"]},
         {"content": b"not json", "headers": {"Content-Type": "application/json"}},
         {},
