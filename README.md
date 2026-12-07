@@ -42,7 +42,7 @@ So I built one: forward a link to the bot, and it replies with a short summary a
 
 ## Key Features
 
-- **Link intake**: up to 10 TikTok links in one message; short links, `m.`/`www.` hosts and tracking parameters all resolve to one video, so the same video is never stored twice.
+- **Link intake**: up to 50 TikTok links in one message, the ones over 10 a minute wait in a queue that survives restarts; short links, `m.`/`www.` hosts and tracking parameters all resolve to one video, so the same video is never stored twice.
 - **Local transcription**: faster-whisper runs on your machine, no audio leaves it. The video file is deleted after processing, success or failure.
 - **AI summary and tags**: Claude Haiku 5.5 writes an "about" line plus 3-7 points when the video has advice or facts, a short title and 3-5 tags that prefer tags you already use.
 - **Search by plain text**: any message without a link is a search over all fields. All words must match; if none match together, videos matching some of them are shown, best first. Each result says where it matched.
@@ -51,7 +51,7 @@ So I built one: forward a link to the bot, and it replies with a short summary a
 - **Voice commands**: a voice message up to 30 s becomes a search or a question by its first word. Audio is never kept.
 - **Editing**: tags, a personal note, delete, retry a failed video, from a button or a command alike.
 - **Progress**: the "accepted" message updates as the video is downloaded, transcribed and summarised.
-- **Languages**: Russian and Ukrainian; interface and summary language are separate settings (`/language`).
+- **Languages**: Russian, Ukrainian and English; one setting for the bot and new summaries (`/language`).
 - **Private by default**: a whitelist of Telegram ids; strangers get no reply and create no data.
 
 ## Tech Stack
@@ -194,6 +194,17 @@ python -m uvicorn app.api.main:app --reload     # API on :8000
 
 Lint: `ruff check app tests migrations`. Architecture rules (which layer may import what) are tests too: `tests/unit/test_architecture.py`. Run integration and e2e as separate commands.
 
+## Backups
+
+On Windows with PowerShell 7.4+ and [age](https://github.com/FiloSottile/age): `age-keygen -o key.txt` once, keep the key outside the backup folder, then
+
+```powershell
+scripts\backup.ps1 -Target <synced folder> -Recipient <public key>   # keeps the newest 7 copies
+scripts\restore-check.ps1 -Backup <file.dump.age> -KeyFile key.txt   # restores into a throwaway container
+```
+
+Run the first one daily with Task Scheduler; Docker must be running at that time.
+
 ## Process & Learnings
 
 - **Postgres is the truth, Redis is only transport**: a job lost with Redis is not a lost video. On worker start, rows stuck in `pending` or `processing` are queued again from their status.
@@ -210,7 +221,7 @@ Lint: `ruff check app tests migrations`. Architecture rules (which layer may imp
 - [ ] Measure cost and quality on real links; tune the Whisper model
 - [ ] Photo posts
 - [ ] Import from TikTok, Telegram and Viber exports
-- [ ] Daily `pg_dump` backups
+- [x] Encrypted database backups (see Backups)
 - [ ] Telegram Mini App for browsing and editing
 - [ ] Semantic search with embeddings (pgvector)
 - [ ] YouTube and Instagram as new sources
