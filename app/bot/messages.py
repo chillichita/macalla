@@ -14,8 +14,8 @@ DEFAULT_LANG = "ru"
 THANKS = ("спасибо", "спс", "дякую", "thanks")
 GREETINGS = ("привет", "здравствуйте", "привіт", "hello", "hi")
 # A voice message that starts with one of these words is run at once.
-VOICE_FIND = ("найди", "покажи", "знайди")
-VOICE_ASK = ("спроси", "подскажи", "спитай", "запитай", "підкажи")
+VOICE_FIND = ("найди", "найти", "покажи", "знайди", "знайти", "find", "show")
+VOICE_ASK = ("спроси", "подскажи", "спитай", "запитай", "підкажи", "ask")
 
 _TEXTS = Path(__file__).parent / "texts"
 # parse_mode is HTML: templates are trusted, and t() escapes every str value that is not Raw.

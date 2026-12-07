@@ -67,7 +67,7 @@ services:
     shm_size: 1gb
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
-      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
       QUEUE_NAME: macalla-tasks
       # The worker needs the synchronous psycopg driver.
       DB_URL: postgresql+psycopg://macalla:${DB_PASSWORD}@postgres:5432/macalla
@@ -92,9 +92,12 @@ services:
     stop_grace_period: 60s
     # The image's default command also requeues videos, which belongs to the video worker only.
     command: ["sh", "-c", "exec rq worker --url \"$$REDIS_URL\" \"$$QUEUE_NAME\""]
+    # A voice message is written to a temporary file, which must not outlive the container on disk.
+    tmpfs:
+      - /tmp
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
-      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+      VOICE_WHISPER_MODEL: ${VOICE_WHISPER_MODEL:-small}
       QUEUE_NAME: macalla-fast
       DB_URL: postgresql+psycopg://macalla:${DB_PASSWORD}@postgres:5432/macalla
       REDIS_URL: redis://redis:6379/0

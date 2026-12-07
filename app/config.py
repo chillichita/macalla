@@ -17,7 +17,8 @@ class Settings(BaseSettings):
 
     queue_name: str = "macalla-tasks"
 
-    whisper_model: str = "base"
+    whisper_model: str = "small"
+    voice_whisper_model: str = "small"
 
     api_rate_limit: int = 10  # Limits POST /api/links per minute.
     # Failed X-Api-Key attempts per minute per client IP before a 429; 0 turns the limit off.

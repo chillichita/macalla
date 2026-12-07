@@ -2,6 +2,7 @@
 
 import logging
 import threading
+from types import SimpleNamespace
 
 import pytest
 from conftest import read
@@ -21,7 +22,7 @@ def app(api_nodb, monkeypatch, tmp_path):
         raise AssertionError("the voice job must not use the database")
 
     monkeypatch.setattr(Engine, "connect", no_database)
-    monkeypatch.setattr(settings, "whisper_model", "model-under-test")
+    monkeypatch.setattr(settings, "voice_whisper_model", "model-under-test")
     return unit_app(api_nodb, monkeypatch, tmp_path)
 
 
@@ -62,9 +63,40 @@ def test_recognize_without_speech_is_done_with_empty_text(app, texts, silence):
 def test_recognize_gives_the_posted_audio_to_the_configured_whisper_model(app):
     recognized(app, "борщ")
 
-    ((_, heard),) = app.speech.heard
-    assert heard == AUDIO
+    assert app.speech.heard and {heard for _, heard in app.speech.heard} == {AUDIO}
     assert any("model-under-test" in args for args in app.speech.models)
+
+
+def _segment(text, logprob):
+    return SimpleNamespace(text=text, no_speech_prob=0.0, avg_logprob=logprob)
+
+
+@pytest.mark.parametrize("ru,uk,expected", [(-0.8, -0.4, "знайди"), (-0.3, -0.6, "найди")], ids=["uk", "ru"])
+def test_recognize_keeps_the_more_confident_of_russian_and_ukrainian(app, ru, uk, expected):
+    app.speech.by_language = {"ru": [_segment("найди", ru)], "uk": [_segment("знайди", uk)]}
+    # Short phrases are often detected as some other language.
+    app.speech.detected = ("pl", 0.9)
+    voice_id = app.accept()
+
+    app.recognize()
+
+    assert app.get(voice_id).json()["text"] == expected and app.speech.languages == [None, "ru", "uk"]
+
+
+def test_recognize_keeps_english_when_the_model_is_sure_of_it(app):
+    app.speech.detected = ("en", 0.9)
+
+    result = recognized(app, "find borsch")
+
+    assert result["text"] == "find borsch" and app.speech.languages == [None]
+
+
+def test_recognize_keeps_the_voice_filter_on_in_every_pass(app):
+    app.speech.detected = ("pl", 0.9)
+
+    recognized(app, "знайди борщ")
+
+    assert app.speech.vad == [True, True, True]
 
 
 def test_recognize_reuses_the_pipeline_instead_of_loading_whisper_itself():
@@ -80,7 +112,7 @@ def test_recognize_removes_the_audio_from_redis_before_recognizing(app):
 
     recognized(app, "борщ")
 
-    assert seen == [[]]
+    assert seen and all(held == [] for held in seen)
 
 
 def test_recognize_does_not_return_the_text_to_the_queue(app):
@@ -105,7 +137,7 @@ def test_recognize_keeps_the_text_out_of_the_logs(app, caplog, capsys):
 def test_recognize_success_removes_its_temporary_files(app):
     recognized(app, "борщ")
 
-    ((path, _),) = app.speech.heard
+    (path,) = {path for path, _ in app.speech.heard}
     assert path.is_relative_to(app.speech.base)
     assert app.speech.leftovers() == []
 

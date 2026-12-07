@@ -42,6 +42,11 @@ class Speech:
         # Each entry is (path given to the model, bytes of that file).
         self.heard: list[tuple[Path, bytes]] = []
         self.models: list[list] = []
+        # The language asked for in each call, None for the detection one.
+        self.languages: list[str | None] = []
+        self.vad: list = []
+        self.detected = ("ru", 0.9)
+        self.by_language: dict = {}
         real_run = subprocess.run
 
         def run(cmd, *args, **kwargs):
@@ -65,14 +70,19 @@ class Speech:
                     speech.during()
                 if speech.error:
                     raise speech.error
-                return iter(speech.segments), SimpleNamespace(language="ru")
+                language = kwargs.get("language")
+                speech.languages.append(language)
+                speech.vad.append(kwargs.get("vad_filter"))
+                segments = speech.by_language.get(language, speech.segments)
+                found, probability = speech.detected
+                return iter(segments), SimpleNamespace(language=language or found, language_probability=probability)
 
         module = types.ModuleType("faster_whisper")
         module.WhisperModel = Model
         monkeypatch.setitem(sys.modules, "faster_whisper", module)
 
     def say(self, *texts: str, silence: float = 0.0):
-        self.segments = [SimpleNamespace(text=t, no_speech_prob=silence) for t in texts]
+        self.segments = [SimpleNamespace(text=t, no_speech_prob=silence, avg_logprob=-0.5) for t in texts]
 
     def leftovers(self) -> list[Path]:
         return list(self.base.iterdir())

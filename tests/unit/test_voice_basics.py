@@ -21,10 +21,11 @@ def test_settings_voice_default_has_the_agreed_value(name, value):
     assert name in Settings.model_fields and Settings.model_fields[name].default == value
 
 
-def test_compose_fast_worker_gets_the_same_whisper_model_as_the_worker(compose):
+def test_compose_gives_each_worker_the_whisper_model_it_uses(compose):
     fast, worker = (compose["services"][n]["environment"] for n in ("fast-worker", "worker"))
 
-    assert fast.get("WHISPER_MODEL") == worker["WHISPER_MODEL"] == "${WHISPER_MODEL:-base}"
+    assert worker["WHISPER_MODEL"] == "${WHISPER_MODEL:-small}"
+    assert fast["VOICE_WHISPER_MODEL"] == "${VOICE_WHISPER_MODEL:-small}"
 
 
 def test_compose_fast_worker_keeps_the_whisper_model_in_the_shared_volume(compose):

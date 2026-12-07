@@ -18,7 +18,7 @@ def _recognize(audio: bytes) -> str:
         path = Path(tmp) / "voice.oga"
         path.write_bytes(audio)
         # A command may be a single short word, so nothing is dropped as too short.
-        return transcribe(path, min_chars=1, limit=settings.voice_transcribe_timeout)[0]
+        return transcribe(path, min_chars=1, limit=settings.voice_transcribe_timeout, voice=True)[0]
 
 
 def recognize(user_id: int, voice_id: str) -> None:

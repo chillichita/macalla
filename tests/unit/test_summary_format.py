@@ -155,18 +155,24 @@ def test_summary_line_breaks_inside_texts_leave_every_further_line_a_bullet(env)
     assert first.startswith(BOTH) and rest and all(line.startswith("• ") for line in rest)
 
 
-def test_summary_first_sentence_of_300_chars_is_kept_whole(env):
-    r = run(env, summary="x" * 300, points=[])
+def test_summary_first_sentence_of_450_chars_is_kept_whole(env):
+    r = run(env, summary="x" * 450, points=[])
 
-    assert r.summary == BOTH + "x" * 300
+    assert r.summary == BOTH + "x" * 450
 
 
-@pytest.mark.parametrize("length", [301, 5000])
-def test_summary_longer_first_sentence_is_cut_to_300_chars(env, length):
+@pytest.mark.parametrize("length", [451, 5000])
+def test_summary_longer_first_sentence_is_cut_to_450_chars(env, length):
     r = run(env, summary="  " + "x" * length, points=[])
 
-    assert r.summary.startswith(BOTH + "x" * 290)
-    assert len(r.summary) <= len(BOTH) + 300
+    assert r.summary.startswith(BOTH + "x" * 440)
+    assert len(r.summary) <= len(BOTH) + 450
+
+
+def test_summary_is_cut_at_a_word_with_an_ellipsis(env):
+    r = run(env, summary="word " * 200, points=[])
+
+    assert r.summary.endswith("word…") and len(r.summary) <= len(BOTH) + 450
 
 
 def test_summary_point_of_200_chars_is_kept_whole(env):

@@ -11,6 +11,9 @@ _TABLE = str.maketrans(SIGNS, PLAIN_SIGNS)
 SERVICE_WORDS = frozenset((
     "найди", "найти", "знайди", "знайти", "покажи", "видео", "відео", "ролик", "мне", "мені", "про", "о", "об", "за",
     "то", "как", "як", "где", "де", "что", "що",
+    # One-letter and two-letter prepositions match almost any text.
+    "в", "у", "на", "с", "з", "по",
+    "find", "show", "me", "video", "about", "the", "a", "of",
 ))
 _SEPARATORS = re.compile(r"[\s,;!?…]+")
 _EDGES = ".:()[]{}«»\"'—–-"
