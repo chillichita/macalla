@@ -92,7 +92,8 @@ def wait_text(lang: str | None, seconds: int) -> str:
 
 
 def hashtag(name: str) -> str:
-    return "#" + "_".join(name.split())
+    # Telegram ends a hashtag at a hyphen, so "-" is shown as "_" like a space.
+    return "#" + "_".join(p for p in re.split(r"[\s-]+", name) if p)
 
 
 def tag_names(v: dict) -> list[str]:

@@ -163,6 +163,13 @@ def test_search_hash_query_does_not_cut_endings(api):
     assert got(listing(api, "#пасту")) == []
 
 
+@pytest.mark.parametrize("q", ["#self_awareness", "#self-awareness", "#self awareness"])
+def test_search_hash_query_finds_a_tag_with_a_hyphen(api, q):
+    seed(api, "tag", "self-awareness")
+
+    assert len(got(listing(api, q))) == 1
+
+
 def test_search_hash_query_with_many_words_is_not_truncated(api):
     q = "#" + " ".join(f"w{i}x" for i in range(12))
     v = api.seed_video(title=q)

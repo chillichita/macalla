@@ -34,7 +34,7 @@ class Found:
 
 
 def _hashed(word: str) -> Term:
-    return Term(word, word.lstrip("#").strip().replace(" ", "_"), True)
+    return Term(word, word.lstrip("#").strip().replace(" ", "_").replace("-", "_"), True)
 
 
 def parse(q: str) -> tuple[list[Term], bool]:
@@ -70,7 +70,7 @@ def has_tag(user: User, name_matches):
 
 def _name_matches(term: Term):
     name = _plain(Tag.name)
-    return _contains(func.replace(name, " ", "_") if term.hashed else name, term.tag)
+    return _contains(func.replace(func.replace(name, " ", "_"), "-", "_") if term.hashed else name, term.tag)
 
 
 def _any_field(user: User, term: Term):
@@ -125,7 +125,7 @@ def where_found(video: Video, tags: list[str], terms: list[Term]) -> dict | None
         for term in terms:
             if not columns:
                 for name in tags if term.tag else []:
-                    shown = normalize(name).replace(" ", "_") if term.hashed else normalize(name)
+                    shown = normalize(name).replace(" ", "_").replace("-", "_") if term.hashed else normalize(name)
                     if term.tag in shown:
                         return {"field": field, "text": name}
             for column in columns:

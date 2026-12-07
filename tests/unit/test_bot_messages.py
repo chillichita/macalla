@@ -41,6 +41,17 @@ def test_cut_limits_length_with_an_ellipsis(text, kw, expected):
     assert cut(text, 4, **kw) == expected
 
 
+@pytest.mark.parametrize(
+    "name,expected",
+    [("self-awareness", "#self_awareness"), ("mother-in-law", "#mother_in_law"), ("a b", "#a_b"), ("a - b", "#a_b"),
+     ("tag", "#tag")],
+)
+def test_hashtag_shows_hyphens_and_spaces_as_underscores(name, expected):
+    from app.bot.messages import hashtag
+
+    assert hashtag(name) == expected
+
+
 def test_esc_str_escapes_html_but_not_quotes():
     from app.bot.messages import esc
 
