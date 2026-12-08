@@ -74,8 +74,12 @@ async def current_user(
     tg = int(x_telegram_id)
     if tg not in settings.allowed_user_ids:
         raise ApiError(403, "forbidden")
-    await s.execute(insert(User).values(telegram_id=tg).on_conflict_do_nothing(index_elements=["telegram_id"]))
-    user = (await s.execute(select(User).where(User.telegram_id == tg))).scalar_one()
+    mine = select(User).where(User.telegram_id == tg)
+    user = (await s.execute(mine)).scalar_one_or_none()
+    # Insert only a new user: every attempted INSERT spends an id, even one that conflicts.
+    if user is None:
+        await s.execute(insert(User).values(telegram_id=tg).on_conflict_do_nothing(index_elements=["telegram_id"]))
+        user = (await s.execute(mine)).scalar_one()
     await s.commit()
     return user
 

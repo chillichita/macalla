@@ -45,3 +45,11 @@ def test_valid_headers_on_empty_account_give_json_list_not_500(api):
     r = api.request("GET", "/api/videos")
     empty = {"items": [], "total": 0, "partial": False, "truncated": False, "tags": []}
     assert r.status_code == 200 and r.json() == empty
+
+
+def test_repeated_requests_of_a_user_spend_no_new_user_ids(api):
+    for _ in range(3):
+        assert api.request("GET", "/api/videos").status_code == 200
+    api.request("GET", "/api/videos", tg=222)
+
+    assert [r[0] for r in api.sql("select id from users order by id")] == [1, 2]
