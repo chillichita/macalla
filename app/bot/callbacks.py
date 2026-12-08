@@ -1,7 +1,7 @@
 import logging
 import time
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import BufferedInputFile, CallbackQuery
@@ -327,7 +327,7 @@ async def a_retry(c: Ctx) -> None:
             await a_redraw(c)
             return
         raise
-    await c.store.forget_msg(c.cb.v)
+    await c.store.forget_msg(c.chat, c.cb.v)
     await c.ack(t(lang(), "toast_retried"))
     if await ui.edit(c.bot, c.chat, c.msg, t(lang(), "accepted", id=c.cb.v), None):
         await c.store.set_msg(c.cb.v, c.chat, c.msg, back=await c.back())
@@ -464,6 +464,11 @@ _ACTIONS = {
     "ak": lambda c: actions.ask_search(c.cq.message, c.api, c.bot, c.state, c.tg, c.screen),
     "aa": lambda c: actions.ask_again(c.cq.message, c.api, c.bot, c.state, c.tg, c.screen), "as": a_search_text,
 }
+
+
+@router.callback_query(F.data.startswith("m:"))
+async def on_old_button(cq: CallbackQuery) -> None:
+    await cq.answer(t(lang(), "toast_old_button"), show_alert=True)
 
 
 @router.callback_query(ui.Cb.filter())

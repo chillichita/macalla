@@ -42,9 +42,9 @@ TOOL = {
 
 
 def _archive(s, user_id: int) -> list[tuple[int, str]]:
-    """Return (id, line for the model) of the videos that can answer, the newest first."""
+    """Return (number, line for the model) of the videos that can answer, the newest first."""
     videos = s.execute(
-        select(Video.id, Video.title, Video.ai_title, Video.ai_summary, Video.user_note)
+        select(Video.id, Video.number, Video.title, Video.ai_title, Video.ai_summary, Video.user_note)
         .where(Video.user_id == user_id, or_(Video.status == "done", Video.user_note.is_not(None)))
         .order_by(Video.created_at.desc(), Video.id.desc())).all()
     tags: dict[int, list[str]] = {}
@@ -55,9 +55,9 @@ def _archive(s, user_id: int) -> list[tuple[int, str]]:
     out = []
     for v in videos:
         # The short title is what the user sees when the original one is only hashtags.
-        entry = {"id": v.id, "title": v.title, "short_title": v.ai_title, "summary": v.ai_summary, "tags": tags.get(v.id),
+        entry = {"id": v.number, "title": v.title, "short_title": v.ai_title, "summary": v.ai_summary, "tags": tags.get(v.id),
                  "note": v.user_note}
-        out.append((v.id, json.dumps({k: x for k, x in entry.items() if x}, ensure_ascii=False)))
+        out.append((v.number, json.dumps({k: x for k, x in entry.items() if x}, ensure_ascii=False)))
     return out
 
 

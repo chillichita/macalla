@@ -136,7 +136,7 @@ def test_retry_command_sends_accepted_and_remembers_the_message():
 
     (m,) = new
     assert lines(m.text) == ["Принято #4", "⏳ В очереди"]
-    assert w.store.msgs[VID] == (ALLOWED, m.id)
+    assert w.store.msgs[ALLOWED, VID] == (ALLOWED, m.id)
     assert writes(w) == [("retry_video", ALLOWED, VID)]
 
 
@@ -240,7 +240,7 @@ def test_retry_command_at_the_limit_shows_the_card_with_the_reason():
     (m,) = new
     assert "Попытки закончились" in plain(m.text)
     assert rows(m.markup) == [["В TikTok ↗"], ["Удалить"]]
-    assert VID not in w.store.msgs
+    assert (ALLOWED, VID) not in w.store.msgs
 
 
 @pytest.mark.parametrize("status", ["done", "pending"])

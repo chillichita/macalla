@@ -76,11 +76,11 @@ def test_store_keeps_the_back_flag_until_the_next_message_is_recorded():
     store, _ = real_store()
 
     run(store.set_msg(VID, 1, 2, back=True))
-    first = run(store.get_msg(VID)), run(store.msg_has_back(VID))
+    first = run(store.get_msg(1, VID)), run(store.msg_has_back(1, VID))
     run(store.set_msg(VID, 1, 3))
 
     assert first == ((1, 2), True)
-    assert (run(store.get_msg(VID)), run(store.msg_has_back(VID))) == ((1, 3), False)
+    assert (run(store.get_msg(1, VID)), run(store.msg_has_back(1, VID))) == ((1, 3), False)
 
 
 def test_links_after_a_failed_unsupported_answer_are_still_taken():

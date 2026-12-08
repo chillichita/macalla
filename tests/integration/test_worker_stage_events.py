@@ -35,9 +35,9 @@ def names(rd) -> list[str]:
     return [f["stage"] if f["event"] == "video_stage" else f["event"] for f in published(rd)]
 
 
-def stage_event(db, vid, stage, tg=TG_A) -> dict:
+def stage_event(db, vid, stage, tg=TG_A, number=None) -> dict:
     return {
-        "schema_version": "1", "event": "video_stage", "video_id": str(vid), "user_id": str(db.row(vid)["user_id"]),
+        "schema_version": "1", "event": "video_stage", "video_id": str(number or vid), "user_id": str(db.row(vid)["user_id"]),
         "telegram_id": str(tg), "stage": stage,
     }
 
@@ -102,7 +102,7 @@ def test_process_video_stage_events_carry_the_ids_of_the_video_owner(db, rd, env
 
     run_job(monkeypatch, vid)
 
-    assert published(rd)[:-1] == [stage_event(db, vid, s, tg=TG_B) for s in FULL[:-1]]
+    assert published(rd)[:-1] == [stage_event(db, vid, s, tg=TG_B, number=1) for s in FULL[:-1]]
 
 
 def test_process_video_stage_events_go_to_the_events_stream_with_maxlen(db, rd, env, monkeypatch):

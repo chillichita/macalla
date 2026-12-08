@@ -145,10 +145,10 @@ def test_a_requeued_video_forgets_the_message_of_its_earlier_attempt():
     api = Api(result(5, duplicate=True, requeued=True))
 
     async def go():
-        await store.set_msg(5, 1, 2)
+        await store.set_msg(5, ALLOWED, 2)
         await api.defer_links(ALLOWED, [TT + "1"])
         await deferred.post_next(bot, api, store, ALLOWED)
-        return await store.get_msg(5)
+        return await store.get_msg(ALLOWED, 5)
 
     assert asyncio.run(go()) is None
 

@@ -310,7 +310,7 @@ SUMMARY = "summary text"
 
 def summary_world(*videos) -> tuple[B, InlineKeyboardMarkup]:
     w = B(*videos)
-    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="#4", callback_data="m:bo:4:0")]])
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="#4", callback_data="n:bo:4:0")]])
     w.chat.msgs[CARD] = Msg(CARD, SUMMARY, kb)
     return w, kb
 
@@ -413,7 +413,7 @@ def test_batch_summary_has_a_button_for_every_number_it_names_in_ascending_order
 
     markup = bot.edits[-1]["reply_markup"]
     assert number_rows(markup) == [["#5", "#11", "#12", "#13", "#14"]]
-    assert [b.callback_data for b in markup.inline_keyboard[0]] == [f"m:bo:{i}:0" for i in (5, 11, 12, 13, 14)]
+    assert [b.callback_data for b in markup.inline_keyboard[0]] == [f"n:bo:{i}:0" for i in (5, 11, 12, 13, 14)]
 
 
 def test_batch_summary_puts_five_numbers_in_a_row():

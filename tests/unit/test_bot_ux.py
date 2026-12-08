@@ -233,7 +233,7 @@ def test_deliver_edits_the_accepted_message_with_lead_and_buttons():
 
     api, bot, store = FakeApi(), Bot(), FakeStore()
     api.add(ALLOWED, make_video(1, retry_count=0))
-    store.msgs[1] = (CHAT, 50)
+    store.msgs[ALLOWED, 1] = (CHAT, 50)
 
     assert run(deliver(bot, api, ALLOWED, 1, store)) == "sent"
 
@@ -248,7 +248,7 @@ def test_deliver_sends_a_new_card_when_the_accepted_message_cannot_be_edited():
 
     api, bot, store = FakeApi(), Bot(), FakeStore()
     api.add(ALLOWED, make_video(1))
-    store.msgs[1] = (CHAT, 50)
+    store.msgs[ALLOWED, 1] = (CHAT, 50)
     bot.edit_error = TelegramBadRequest(method=None, message="message to edit not found")
 
     assert run(deliver(bot, api, ALLOWED, 1, store)) == "sent"
@@ -261,7 +261,7 @@ def test_deliver_skips_a_video_of_a_running_batch_without_marking_it():
 
     api, bot, store = FakeApi(), Bot(), FakeStore()
     api.add(ALLOWED, make_video(1))
-    store.batch.add(1)
+    store.batch.add((ALLOWED, 1))
 
     assert run(deliver(bot, api, ALLOWED, 1, store)) == "skipped"
 
@@ -334,7 +334,7 @@ def test_retry_turns_the_message_into_accepted_and_remembers_it():
 
     q = press(api, bot, state, "rt", v=4, store=store)
 
-    assert "Принято #4" in bot.edits[-1]["text"] and store.msgs[4] == (CHAT, 50) and q.answer.await_count == 1
+    assert "Принято #4" in bot.edits[-1]["text"] and store.msgs[ALLOWED, 4] == (CHAT, 50) and q.answer.await_count == 1
 
 
 def message(text, uid=ALLOWED):

@@ -6,6 +6,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    FetchedValue,
     Float,
     ForeignKey,
     Index,
@@ -56,6 +57,7 @@ class User(Base):
     # Empty until chosen: the bot takes the language of Telegram on first contact.
     language: Mapped[str | None] = mapped_column(String)
     summary_language: Mapped[str | None] = mapped_column(String)
+    last_video_number: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[datetime] = mapped_column(**TS)
 
 
@@ -63,6 +65,7 @@ class Video(Base):
     __tablename__ = "videos"
     __table_args__ = (
         UniqueConstraint("user_id", "url_hash"),
+        UniqueConstraint("user_id", "number"),
         CheckConstraint("status in ('pending','processing','done','error')", name="status"),
         CheckConstraint("char_length(url_hash) = 64", name="url_hash_len"),
         Index("ix_videos_url_hash", "url_hash"),
@@ -76,6 +79,8 @@ class Video(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # What the user and the bot call the video; a database trigger sets it, id stays internal.
+    number: Mapped[int] = mapped_column(Integer, server_default=FetchedValue())
     url_hash: Mapped[str] = mapped_column(String(64))
     url: Mapped[str] = mapped_column(Text)
     source: Mapped[str] = mapped_column(String, server_default="tiktok")

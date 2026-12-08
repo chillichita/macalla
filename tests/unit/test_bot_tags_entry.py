@@ -63,7 +63,7 @@ MENU = [
     ("language", "Язык"),
     ("help", "Как пользоваться"),
 ]
-OPENERS = [("m:nt:4:0", NOTE_CANCELLED, "patch_note"), ("m:ta:4:0", TAG_CANCELLED, "patch_tags")]
+OPENERS = [("n:nt:4:0", NOTE_CANCELLED, "patch_note"), ("n:ta:4:0", TAG_CANCELLED, "patch_tags")]
 TAG_ENTRIES = [("По тегам", False), ("/tags", True)]
 
 
@@ -182,7 +182,7 @@ def test_tags_button_and_command_from_a_stranger_are_silent(text, command):
 def test_tag_screen_button_press_is_handled_through_the_dispatcher():
     dp, bot, api, calls = dispatcher()
 
-    feed(dp, bot, button("m:tl:0:0"))
+    feed(dp, bot, button("n:tl:0:0"))
 
     (shown,) = edits(calls)
     assert shown.text.startswith("<b>Теги: 1</b>")
@@ -205,7 +205,7 @@ def test_tags_button_or_command_during_input_cancels_it_and_is_not_saved(opener,
 def test_text_similar_to_the_tags_button_is_saved_as_a_note(text):
     dp, bot, api, calls = dispatcher()
 
-    feed(dp, bot, button("m:nt:4:0"), msg(text, mid=3))
+    feed(dp, bot, button("n:nt:4:0"), msg(text, mid=3))
 
     api.patch_note.assert_awaited_once_with(ALLOWED, 4, text)
     assert api.list_tags.await_count == 0

@@ -54,29 +54,29 @@ class FakeStore:
         self.msgs, self.batch, self.prev, self.back = {}, set(), {}, set()
 
     async def set_msg(self, vid, chat, msg, back=False):
-        self.msgs[vid] = (chat, msg)
-        self.back.discard(vid)
+        self.msgs[chat, vid] = (chat, msg)
+        self.back.discard((chat, vid))
         if back:
-            self.back.add(vid)
+            self.back.add((chat, vid))
 
-    async def get_msg(self, vid):
-        return self.msgs.get(vid)
+    async def get_msg(self, chat, vid):
+        return self.msgs.get((chat, vid))
 
-    async def msg_has_back(self, vid):
-        return vid in self.back
+    async def msg_has_back(self, chat, vid):
+        return (chat, vid) in self.back
 
-    async def forget_msg(self, vid):
-        self.msgs.pop(vid, None)
-        self.back.discard(vid)
+    async def forget_msg(self, chat, vid):
+        self.msgs.pop((chat, vid), None)
+        self.back.discard((chat, vid))
 
-    async def set_batch(self, vid):
-        self.batch.add(vid)
+    async def set_batch(self, chat, vid):
+        self.batch.add((chat, vid))
 
-    async def in_batch(self, vid):
-        return vid in self.batch
+    async def in_batch(self, chat, vid):
+        return (chat, vid) in self.batch
 
-    async def end_batch(self, vid):
-        self.batch.discard(vid)
+    async def end_batch(self, chat, vid):
+        self.batch.discard((chat, vid))
 
     # Deleting an entry from prev stands for the expiry of its TTL.
     async def set_prev_note(self, telegram_id, video_id, note):

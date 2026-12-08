@@ -32,8 +32,8 @@ def add_video(c, user_id: int, **cols) -> None:
     c.execute(text(f"insert into videos({names}) values ({values})"), cols)
 
 
-def test_head_is_0011(cfg):
-    assert ScriptDirectory.from_config(cfg).get_current_head() == "0011"
+def test_head_is_0012(cfg):
+    assert ScriptDirectory.from_config(cfg).get_current_head() == "0012"
 
 
 @pytest.mark.parametrize("table,name", [("users", "language"), *NEW_COLUMNS])

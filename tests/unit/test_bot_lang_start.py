@@ -172,9 +172,9 @@ def test_middleware_saves_the_language_once_the_api_works_again(monkeypatch):
 
 def test_middleware_first_contact_by_a_button_chooses_the_language_too(monkeypatch):
     with lang_harness(monkeypatch, video(4)) as h:
-        shown = old_button(h, "m:ar:0:0")
+        shown = old_button(h, "n:ar:0:0")
 
-        press(h, shown, "m:ar:0:0", code="uk")
+        press(h, shown, "n:ar:0:0", code="uk")
 
         assert h.api.saved() == ("uk", "uk")
         assert h.lines(shown)[0] == said("uk", "results_head_all", total=1)[0]

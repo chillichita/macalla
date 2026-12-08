@@ -72,16 +72,16 @@ async def deliver(bot, api, telegram_id: int, video_id: int, store) -> str:
         v = await api.get_video(telegram_id, video_id)
         if v.get("status") not in FINAL_STATUSES or v.get("notified_at"):
             return "skipped"
-        if await store.in_batch(video_id):
+        if await store.in_batch(telegram_id, video_id):
             # The batch summary covers this video and marks it shown.
             return "skipped"
         use_lang(await language.saved(api, telegram_id))
         markup = ui.card_kb(v)
-        msg = await store.get_msg(video_id)
+        msg = await store.get_msg(telegram_id, video_id)
         lead = t(lang(), "accepted_lead", id=video_id)
         # Only the edited message can be the one that showed results; a new message below never is.
         if msg and await ui.edit(bot, msg[0], msg[1], card_text(lang(), v, lead=lead),
-                                 ui.card_kb(v, back=await store.msg_has_back(video_id))):
+                                 ui.card_kb(v, back=await store.msg_has_back(telegram_id, video_id))):
             await _mark(api, telegram_id, video_id)
             return "sent"
         try:
@@ -100,8 +100,8 @@ async def show_stage(bot, api, telegram_id: int, video_id: int, stage: str, stor
     try:
         # Under the card lock a stage cannot overwrite a card that is being sent.
         async with _lock():
-            msg = await store.get_msg(video_id)
-            if not msg or await store.in_batch(video_id):
+            msg = await store.get_msg(telegram_id, video_id)
+            if not msg or await store.in_batch(telegram_id, video_id):
                 return
             if (await api.get_video(telegram_id, video_id)).get("status") in FINAL_STATUSES:
                 return

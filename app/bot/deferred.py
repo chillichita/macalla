@@ -72,7 +72,7 @@ async def post_next(bot, api, store, tg: int) -> float | None:
             return 60.0
     # The card of a new attempt must come as a new message, not into the one of the earlier attempt.
     if res.get("requeued"):
-        await store.forget_msg(res["id"])
+        await store.forget_msg(tg, res["id"])
     # Dropped only after the API has it, so that a restart in between posts it again and the API sees a duplicate.
     await api.drop_link(tg, item["id"])
     _tries.pop((tg, url), None)

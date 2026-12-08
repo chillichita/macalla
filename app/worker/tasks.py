@@ -57,11 +57,11 @@ def _keep_lock(lock, stop: threading.Event) -> None:
 def process_video(video_id: int) -> None:
     """Process the video under its lock; if the lock is busy, raise for an RQ retry or return when none is left."""
     with get_sync_sessionmaker().begin() as s:
-        key = s.execute(select(Video.user_id, Video.url_hash, User.telegram_id, User.summary_language)
+        key = s.execute(select(Video.user_id, Video.url_hash, User.telegram_id, User.summary_language, Video.number)
                         .join(User, User.id == Video.user_id).where(Video.id == video_id)).first()
     if not key:
         return
-    user_id, url_hash, telegram_id, summary_language = key
+    user_id, url_hash, telegram_id, summary_language, number = key
     r = get_redis()
     lock = video_lock(r, user_id, url_hash)
     if not lock.acquire():
@@ -76,7 +76,7 @@ def process_video(video_id: int) -> None:
 
     def announce(stage: str) -> None:
         try:
-            publish_stage(r, video_id, user_id, telegram_id, stage)
+            publish_stage(r, number, user_id, telegram_id, stage)
         # The job's time limit may strike here and must still end the job.
         except JobTimeoutException:
             raise
@@ -89,7 +89,7 @@ def process_video(video_id: int) -> None:
         # Publish after the commit; a lost event must not change the job result.
         if final:
             try:
-                publish_event(r, video_id, user_id, telegram_id, *final)
+                publish_event(r, number, user_id, telegram_id, *final)
             except Exception as e:
                 log.warning("event for video %s not published: %s", video_id, type(e).__name__)
     finally:

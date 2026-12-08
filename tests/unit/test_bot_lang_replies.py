@@ -257,17 +257,17 @@ def test_button_of_an_old_russian_card_works_in_the_new_language(monkeypatch):
 
 
 def test_old_search_cancel_button_answers_in_ukrainian(h):
-    shown = old_button(h, "m:cx:0:2", "Отмена")
+    shown = old_button(h, "n:cx:0:2", "Отмена")
 
-    press(h, shown, "m:cx:0:2")
+    press(h, shown, "n:cx:0:2")
 
     assert h.lines(shown) == said("uk", "search_cancel")
 
 
 def test_old_voice_button_is_called_out_of_date_in_ukrainian(h):
-    shown = old_button(h, "m:va:0:0", "Спросить архив")
+    shown = old_button(h, "n:va:0:0", "Спросить архив")
 
-    result = press(h, shown, "m:va:0:0")
+    result = press(h, shown, "n:va:0:0")
 
     assert result.toast == label("uk", "toast_stale_voice")
     assert h.api.asked == [] and {c[1] for c in h.api.calls} <= {ALLOWED}

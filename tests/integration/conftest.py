@@ -58,7 +58,7 @@ def s(engine):
     with Session(engine) as session:
         yield session
         session.rollback()
-        session.execute(text("TRUNCATE users CASCADE"))
+        session.execute(text("TRUNCATE users RESTART IDENTITY CASCADE"))
         session.commit()
 
 
@@ -85,6 +85,9 @@ class Db:
         cols.setdefault("url_hash", hashlib.sha256(f"w{n}".encode()).hexdigest())
         cols.setdefault("url", f"https://www.tiktok.com/@u/video/{7300000000000000000 + n}")
         cols["user_id"], cols["status"] = self.user(tg), status
+        # A test that picks the id gets the same number, so that it can name the video by either.
+        if "id" in cols:
+            self.sql("update users set last_video_number=:n where id=:u", n=cols["id"] - 1, u=cols["user_id"])
         names, vals = ", ".join(cols), ", ".join(f":{k}" for k in cols)
         return self.sql(f"insert into videos({names}) values ({vals}) returning id", **cols)[0][0]
 
@@ -116,9 +119,9 @@ def db(api_dburl, monkeypatch):
     get_sync_sessionmaker.cache_clear()
     eng = create_engine(api_dburl.update_query_dict({"connect_timeout": "2"}))
     d = Db(eng)
-    d.sql("TRUNCATE users CASCADE")
+    d.sql("TRUNCATE users RESTART IDENTITY CASCADE")
     yield d
-    d.sql("TRUNCATE users CASCADE")
+    d.sql("TRUNCATE users RESTART IDENTITY CASCADE")
     eng.dispose()
     # A dropped sessionmaker keeps its pooled connections open, and the suite then runs out of them.
     if get_sync_sessionmaker.cache_info().currsize:

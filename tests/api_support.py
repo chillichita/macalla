@@ -207,4 +207,4 @@ class Api:
         return self.sql(f"select count(*) from {table} where {where}", **p)[0][0]
 
     def reset(self):
-        self.sql("TRUNCATE users CASCADE")
+        self.sql("TRUNCATE users RESTART IDENTITY CASCADE")

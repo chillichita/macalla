@@ -37,7 +37,7 @@ WAITING = {
     kind: f"Жду {what} для #4. Напишите или скажите его, либо нажмите «Отмена» выше."
     for kind, what in (("note", "текст заметки"), ("tag", "тег"))
 }
-OPENER = {"note": "m:nt:4:0", "tag": "m:ta:4:0"}
+OPENER = {"note": "n:nt:4:0", "tag": "n:ta:4:0"}
 METHOD = {"note": "patch_note", "tag": "patch_tags"}
 LINK = TT + "abc"
 FILE = {"file_id": "f", "file_unique_id": "u"}
@@ -188,7 +188,7 @@ def test_media_during_an_input_says_the_bot_waits_for_text_and_offers_the_video(
     answer = sent(calls)[-1]
     assert answer.text == WAITING[kind] and HINT not in texts(calls)
     ((back,),) = answer.reply_markup.inline_keyboard
-    assert (back.text, back.callback_data) == ("◀ К видео #4", "m:kv:4:0")
+    assert (back.text, back.callback_data) == ("◀ К видео #4", "n:kv:4:0")
 
 
 @pytest.mark.parametrize("kind", ["note", "tag"])

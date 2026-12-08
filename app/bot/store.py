@@ -19,31 +19,31 @@ class Store:
     async def set_msg(self, video_id: int, chat_id: int, message_id: int, back: bool = False) -> None:
         """back marks a message that showed results, so that the finished card keeps the way back to them."""
         value = f"{chat_id}:{message_id}" + (":back" if back else "")
-        await self._r.set(f"macalla:bot:msg:{video_id}", value, ex=settings.bot_msg_ttl)
+        await self._r.set(f"macalla:bot:msg:{chat_id}:{video_id}", value, ex=settings.bot_msg_ttl)
 
-    async def get_msg(self, video_id: int) -> tuple[int, int] | None:
-        raw = await self._r.get(f"macalla:bot:msg:{video_id}")
+    async def get_msg(self, chat_id: int, video_id: int) -> tuple[int, int] | None:
+        raw = await self._r.get(f"macalla:bot:msg:{chat_id}:{video_id}")
         try:
             chat, msg = str(raw).removesuffix(":back").split(":")
             return int(chat), int(msg)
         except (TypeError, ValueError):
             return None
 
-    async def msg_has_back(self, video_id: int) -> bool:
-        return str(await self._r.get(f"macalla:bot:msg:{video_id}")).endswith(":back")
+    async def msg_has_back(self, chat_id: int, video_id: int) -> bool:
+        return str(await self._r.get(f"macalla:bot:msg:{chat_id}:{video_id}")).endswith(":back")
 
     # A new attempt must not write its stages into the message of an earlier one.
-    async def forget_msg(self, video_id: int) -> None:
-        await self._r.delete(f"macalla:bot:msg:{video_id}")
+    async def forget_msg(self, chat_id: int, video_id: int) -> None:
+        await self._r.delete(f"macalla:bot:msg:{chat_id}:{video_id}")
 
-    async def set_batch(self, video_id: int) -> None:
-        await self._r.set(f"macalla:bot:batch:{video_id}", "1", ex=BATCH_TTL)
+    async def set_batch(self, chat_id: int, video_id: int) -> None:
+        await self._r.set(f"macalla:bot:batch:{chat_id}:{video_id}", "1", ex=BATCH_TTL)
 
-    async def in_batch(self, video_id: int) -> bool:
-        return bool(await self._r.exists(f"macalla:bot:batch:{video_id}"))
+    async def in_batch(self, chat_id: int, video_id: int) -> bool:
+        return bool(await self._r.exists(f"macalla:bot:batch:{chat_id}:{video_id}"))
 
-    async def end_batch(self, video_id: int) -> None:
-        await self._r.delete(f"macalla:bot:batch:{video_id}")
+    async def end_batch(self, chat_id: int, video_id: int) -> None:
+        await self._r.delete(f"macalla:bot:batch:{chat_id}:{video_id}")
 
     async def set_prev_note(self, telegram_id: int, video_id: int, note: str | None) -> int:
         """Keep the one note that was just replaced and return its version, which an old button no longer matches."""

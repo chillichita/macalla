@@ -144,8 +144,8 @@ def test_unknown_command_through_the_dispatcher_opens_nothing(text):
 @pytest.mark.parametrize(
     "opener,cancelled,write",
     [
-        ("m:nt:4:0", "Заметка не сохранена: отменено.", "patch_note"),
-        ("m:ta:4:0", "Тег не добавлен: отменено.", "patch_tags"),
+        ("n:nt:4:0", "Заметка не сохранена: отменено.", "patch_note"),
+        ("n:ta:4:0", "Тег не добавлен: отменено.", "patch_tags"),
     ],
     ids=["note", "tag"],
 )

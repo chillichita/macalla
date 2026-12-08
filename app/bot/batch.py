@@ -67,8 +67,8 @@ async def _accept(api, store, tg: int, links: list[str]) -> dict:
             continue
         # Once the batch stops waiting, a stage must not find the message of an earlier attempt.
         if res.get("requeued"):
-            await store.forget_msg(res["id"])
-        await store.set_batch(res["id"])
+            await store.forget_msg(tg, res["id"])
+        await store.set_batch(tg, res["id"])
         r["track"].append(res["id"])
     return r
 
@@ -146,7 +146,7 @@ async def run(bot, api, store, tg: int, chat_id: int, links: list[str], *, sleep
                 log.warning("batch mark_notified failed: %s", type(e).__name__)
     finally:
         for vid in r["track"]:
-            await store.end_batch(vid)
+            await store.end_batch(tg, vid)
 
 
 def start(bot, api, store, tg: int, chat_id: int, links: list[str]) -> asyncio.Task:

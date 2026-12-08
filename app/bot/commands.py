@@ -136,7 +136,7 @@ async def on_retry(message: Message, command: CommandObject, api: ApiClient, bot
             await message.answer(card_text(lang(), v, lead=lead), reply_markup=ui.card_kb(v))
         else:
             await api.retry_video(tg, vid)
-            await store.forget_msg(vid)
+            await store.forget_msg(message.chat.id, vid)
             sent = await message.answer(t(lang(), "accepted", id=vid))
             # The finished card replaces this message, not an older one.
             await store.set_msg(vid, sent.chat.id, sent.message_id)

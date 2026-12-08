@@ -105,7 +105,7 @@ def test_link_intake_answers_anew_when_the_edit_fails_on_the_network():
     new = w.say(f"{TT}a {TT}b")
 
     assert len(w.api.names("post_link")) == 2 and len(new) == 4
-    assert w.store.msgs == {13: (ALLOWED, new[1].id), 14: (ALLOWED, new[3].id)}
+    assert w.store.msgs == {(ALLOWED, 13): (ALLOWED, new[1].id), (ALLOWED, 14): (ALLOWED, new[3].id)}
 
 
 def test_unexpected_save_crash_is_explained_and_keeps_waiting():

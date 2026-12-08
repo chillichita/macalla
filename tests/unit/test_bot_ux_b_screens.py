@@ -197,7 +197,7 @@ def test_errors_command_is_routed_to_the_errors_list():
 def test_errors_command_during_input_cancels_it():
     dp, bot, api, calls = dispatcher()
 
-    feed(dp, bot, button("m:nt:4:0"), msg("/errors", mid=3, command=True), msg("уже не ввод", mid=4))
+    feed(dp, bot, button("n:nt:4:0"), msg("/errors", mid=3, command=True), msg("уже не ввод", mid=4))
 
     assert any(c.text == NOTE_CANCELLED for c in edits(calls))
     assert api.patch_note.await_count == 0 and api.search.await_count == 1
@@ -214,7 +214,7 @@ def test_word_after_the_find_button_is_searched():
 @pytest.mark.parametrize("pressed", ["Архив", "Найти"])
 @pytest.mark.parametrize(
     "opener,cancelled,write",
-    [("m:nt:4:0", NOTE_CANCELLED, "patch_note"), ("m:ta:4:0", "Тег не добавлен: отменено.", "patch_tags")],
+    [("n:nt:4:0", NOTE_CANCELLED, "patch_note"), ("n:ta:4:0", "Тег не добавлен: отменено.", "patch_tags")],
     ids=["note", "tag"],
 )
 def test_bottom_button_during_input_cancels_it_and_is_not_saved(pressed, opener, cancelled, write):
@@ -230,7 +230,7 @@ def test_bottom_button_during_input_cancels_it_and_is_not_saved(pressed, opener,
 def test_bottom_button_during_input_still_opens_its_screen(pressed):
     dp, bot, api, calls = dispatcher()
 
-    feed(dp, bot, button("m:nt:4:0"), msg(pressed, mid=3))
+    feed(dp, bot, button("n:nt:4:0"), msg(pressed, mid=3))
 
     if pressed == "Архив":
         assert api.list_videos.await_count == 1
@@ -242,7 +242,7 @@ def test_bottom_button_during_input_still_opens_its_screen(pressed):
 def test_text_similar_to_a_bottom_button_is_saved_as_a_note(text):
     dp, bot, api, calls = dispatcher()
 
-    feed(dp, bot, button("m:nt:4:0"), msg(text, mid=3))
+    feed(dp, bot, button("n:nt:4:0"), msg(text, mid=3))
 
     api.patch_note.assert_awaited_once_with(ALLOWED, 4, text)
     assert api.list_videos.await_count == 0
@@ -282,7 +282,7 @@ def test_find_cancel_without_a_search_mode_gives_the_same_text():
 @pytest.mark.parametrize("code", ["fd", "hp", "hm"])
 def test_old_home_button_is_only_acknowledged(code):
     w = B(video())
-    old = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="old", callback_data="m:hm:0:0")]])
+    old = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="old", callback_data="n:hm:0:0")]])
     w.chat.msgs[CARD] = Msg(CARD, "old screen", old)
 
     result = w.press(code, v=0)

@@ -198,7 +198,7 @@ def test_event_card_is_sent_in_the_saved_interface_language(saved, expected):
 @pytest.mark.parametrize("saved,expected", SAVED)
 def test_event_card_replacing_the_accepted_message_uses_the_saved_language(saved, expected):
     api, bot, store = event_api(saved), EventBot(), FakeStore()
-    store.msgs[1] = (ALLOWED, 50)
+    store.msgs[ALLOWED, 1] = (ALLOWED, 50)
     v = dict(api.videos[1])
 
     asyncio.run(handle(bot, api, fields(video_id=1), store))
@@ -212,7 +212,7 @@ def test_event_card_replacing_the_accepted_message_uses_the_saved_language(saved
 @pytest.mark.parametrize("saved,expected", [(("uk", "ru"), "uk"), (None, "uk"), (("ru", "uk"), "ru")])
 def test_event_stage_is_shown_in_the_saved_language(stage, saved, expected):
     api, bot, store = event_api(saved, status="processing"), EventBot(), FakeStore()
-    store.msgs[1] = (ALLOWED, 50)
+    store.msgs[ALLOWED, 1] = (ALLOWED, 50)
 
     asyncio.run(handle(bot, api, stage_fields(stage, video_id=1), store))
 

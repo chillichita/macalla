@@ -111,7 +111,7 @@ def test_retry_button_accepted_message_shows_the_queued_stage():
 
     assert w.text(CARD) == screen(QUEUED)
     assert w.chat.msgs[CARD].text.split("\n")[0] == f"<b>Принято #{VID}</b>"
-    assert w.store.msgs[VID] == (ALLOWED, CARD)
+    assert w.store.msgs[ALLOWED, VID] == (ALLOWED, CARD)
 
 
 def test_retry_command_accepted_message_shows_the_queued_stage():
@@ -165,7 +165,7 @@ def test_stage_event_only_edits_without_new_message_or_notified_mark():
 
     assert [m for m, _ in w.chat.edits] == [CARD]
     assert w.chat.new == [] and w.api.names("mark_notified") == []
-    assert w.store.msgs == {VID: (ALLOWED, CARD)}
+    assert w.store.msgs == {(ALLOWED, VID): (ALLOWED, CARD)}
 
 
 @pytest.mark.parametrize("entry", ["button", "command"])
@@ -275,7 +275,7 @@ def test_stage_event_without_a_recorded_message_does_nothing():
 @pytest.mark.parametrize("recorded", [True, False], ids=["with_message", "without_message"])
 def test_stage_event_for_a_batch_video_does_nothing(recorded):
     w = working() if recorded else World(unfinished())
-    run(w.store.set_batch(VID))
+    run(w.store.set_batch(ALLOWED, VID))
 
     assert handle(w, stage_fields()) is True
 
@@ -444,9 +444,9 @@ def test_store_forget_msg_removes_the_recorded_message():
     store, _ = real_store()
     run(store.set_msg(VID, ALLOWED, CARD, back=True))
 
-    run(store.forget_msg(VID))
+    run(store.forget_msg(ALLOWED, VID))
 
-    assert run(store.get_msg(VID)) is None
+    assert run(store.get_msg(ALLOWED, VID)) is None
 
 
 def test_stage_event_before_the_retried_message_is_recorded_leaves_the_old_one():

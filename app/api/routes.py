@@ -57,12 +57,13 @@ async def _enqueue(s: AsyncSession, queue, user: User, video_id: int, requeued: 
 
 
 # One atomic UPDATE moves error to pending, so that concurrent calls queue only one job.
-async def _requeue(s: AsyncSession, user: User, video_id: int) -> bool:
+async def _requeue(s: AsyncSession, user: User, number: int) -> int | None:
+    """Return the id of the requeued video, or None."""
     return (await s.execute(
         update(Video)
-        .where(Video.id == video_id, Video.user_id == user.id, Video.status == "error", Video.retry_count < MAX_RETRIES)
+        .where(Video.number == number, Video.user_id == user.id, Video.status == "error", Video.retry_count < MAX_RETRIES)
         .values(status="pending", error_reason=None, notified_at=None, retry_count=Video.retry_count + 1).returning(Video.id)
-    )).scalar_one_or_none() is not None
+    )).scalar_one_or_none()
 
 
 async def _outs(s: AsyncSession, user: User, videos: list[Video], with_transcript: bool = True) -> list[VideoOut]:
@@ -75,6 +76,7 @@ async def _outs(s: AsyncSession, user: User, videos: list[Video], with_transcrip
     out = []
     for v in videos:
         o = VideoOut.model_validate(v, from_attributes=True)
+        o.id = v.number
         o.ai_tags = [n for i, n, org in rows if i == v.id and org == "ai"]
         o.user_tags = [n for i, n, org in rows if i == v.id and org == "user"]
         if not with_transcript:
@@ -83,8 +85,8 @@ async def _outs(s: AsyncSession, user: User, videos: list[Video], with_transcrip
     return out
 
 
-async def _owned(s: AsyncSession, user: User, video_id: int, lock: bool = False) -> Video:
-    q = select(Video).where(Video.id == video_id, Video.user_id == user.id)
+async def _owned(s: AsyncSession, user: User, number: int, lock: bool = False) -> Video:
+    q = select(Video).where(Video.number == number, Video.user_id == user.id)
     v = (await s.execute(q.with_for_update() if lock else q)).scalar_one_or_none()
     if v is None:
         raise ApiError(404, "not_found")
@@ -105,28 +107,28 @@ async def create_link(
     url, h = await asyncio.to_thread(validate_and_hash, body.url, resolve)
     # The second pass covers a row deleted between the INSERT and the SELECT.
     for _ in range(2):
-        vid = (await s.execute(
+        new = (await s.execute(
             insert(Video).values(user_id=user.id, url_hash=h, url=url, status="pending")
-            .on_conflict_do_nothing(index_elements=["user_id", "url_hash"]).returning(Video.id)
-        )).scalar_one_or_none()
-        if vid is not None:
-            created, status = True, "pending"
+            .on_conflict_do_nothing(index_elements=["user_id", "url_hash"]).returning(Video.id, Video.number)
+        )).one_or_none()
+        if new:
+            created, (vid, number), status = True, new, "pending"
             break
         row = (await s.execute(
-            select(Video.id, Video.status, Video.url).where(Video.user_id == user.id, Video.url_hash == h)
+            select(Video.id, Video.number, Video.status, Video.url).where(Video.user_id == user.id, Video.url_hash == h)
         )).one_or_none()
         if row:
-            created, (vid, status, url) = False, row
+            created, (vid, number, status, url) = False, row
             break
     else:
         raise ApiError(500, "internal_error")
-    requeued = not created and status == "error" and await _requeue(s, user, vid)
+    requeued = not created and status == "error" and await _requeue(s, user, number) is not None
     status = "pending" if requeued else status
     await s.commit()
     if created or requeued:
         await _enqueue(s, queue, user, vid, requeued)
     response.status_code = 201 if created else 200
-    return LinkResult(id=vid, status=status, url=url, duplicate=not created, requeued=requeued)
+    return LinkResult(id=number, status=status, url=url, duplicate=not created, requeued=requeued)
 
 
 async def _search_list(s: AsyncSession, user: User, q: str, where: list, limit: int, offset: int) -> VideoList:
@@ -198,7 +200,7 @@ async def mark_notified(video_id: int, user: User = Depends(current_user), s: As
     # Raise 404 for a foreign or missing video, because the update below would silently match nothing.
     await _owned(s, user, video_id)
     await s.execute(
-        update(Video).where(Video.id == video_id, Video.user_id == user.id, Video.status.in_(FINAL_STATUSES), Video.notified_at.is_(None))
+        update(Video).where(Video.number == video_id, Video.user_id == user.id, Video.status.in_(FINAL_STATUSES), Video.notified_at.is_(None))
         .values(notified_at=func.now())
     )
     await s.commit()
@@ -260,7 +262,7 @@ async def update_note(
 @router.delete("/api/videos/{video_id}", status_code=204)
 async def delete_video(video_id: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session)):
     """Delete the video in any status together with its tag links."""
-    gone = (await s.execute(delete(Video).where(Video.id == video_id, Video.user_id == user.id).returning(Video.id))).scalar_one_or_none()
+    gone = (await s.execute(delete(Video).where(Video.number == video_id, Video.user_id == user.id).returning(Video.id))).scalar_one_or_none()
     await s.commit()
     if gone is None:
         raise ApiError(404, "not_found")
@@ -272,10 +274,10 @@ async def retry_video(
     video_id: int, user: User = Depends(current_user), s: AsyncSession = Depends(get_session), queue=Depends(get_queue)
 ):
     """Queue an error video again; respond with 404, 409 or 503 if that is not possible."""
-    requeued = await _requeue(s, user, video_id)
+    vid = await _requeue(s, user, video_id)
     await s.commit()
-    if not requeued:
+    if vid is None:
         v = await _owned(s, user, video_id)
         raise ApiError(409, "retry_limit" if v.status == "error" else "not_retryable")
-    await _enqueue(s, queue, user, video_id, True)
+    await _enqueue(s, queue, user, vid, True)
     return (await _outs(s, user, [await _owned(s, user, video_id)]))[0]

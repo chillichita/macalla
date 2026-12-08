@@ -60,7 +60,7 @@ def test_link_intake_edits_the_accepting_message_into_accepted():
 
     (m,) = new
     assert m.sent == ACCEPTING and lines(m.text) == ACCEPTED
-    assert w.store.msgs[13] == (ALLOWED, m.id)
+    assert w.store.msgs[ALLOWED, 13] == (ALLOWED, m.id)
     assert w.api.names("post_link") == [("post_link", ALLOWED, TT + "a")]
 
 
@@ -167,7 +167,7 @@ def test_link_intake_resent_accepted_message_is_the_one_remembered_for_the_resul
 
     new = w.say(TT + "a")
 
-    assert w.store.msgs[13] == (ALLOWED, new[-1].id)
+    assert w.store.msgs[ALLOWED, 13] == (ALLOWED, new[-1].id)
 
 
 @pytest.mark.parametrize("url", ["https://youtu.be/abc", "https://www.instagram.com/reel/abc/"])

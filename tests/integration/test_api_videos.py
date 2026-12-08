@@ -247,7 +247,8 @@ def test_tags_add_restores_removed_ai_link_as_user(api):
 def test_tags_add_same_name_for_two_users_creates_separate_tag_rows(api):
     a, b = api.seed_video(TG_A), api.seed_video(TG_B)
     patch_tags(api, a, add=["shared"], tg=TG_A)
-    patch_tags(api, b, add=["shared"], tg=TG_B)
+    # The second user's first video is number 1 for them, whatever its internal id b is.
+    assert patch_tags(api, 1, add=["shared"], tg=TG_B).status_code == 200 and api.link_rows(b)
     assert api.count("tags", "name='shared'") == 2
 
 

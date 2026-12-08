@@ -53,7 +53,8 @@ UNAVAILABLE = {"queue_unavailable", "rate_limiter_unavailable", "api_unavailable
 
 
 # Telegram limits callback_data to 64 bytes: a is the action, v a video id, i a tag index, result offset or note version.
-class Cb(CallbackData, prefix="m"):
+# Changed from "m" with the numbering: an old button must never reach the video that now has its number.
+class Cb(CallbackData, prefix="n"):
 
     a: str
     v: int = 0

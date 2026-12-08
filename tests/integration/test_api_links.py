@@ -180,7 +180,7 @@ def test_same_link_from_two_users_creates_two_rows_and_two_jobs(api):
     a = api.post_link(FULL, tg=TG_A)
     b = api.post_link(FULL, tg=TG_B)
     assert a.status_code == 201 and b.status_code == 201
-    assert a.json()["id"] != b.json()["id"] and b.json()["duplicate"] is False
+    assert a.json()["id"] == b.json()["id"] == 1 and b.json()["duplicate"] is False
     assert api.count("videos") == 2 and len(api.queue.jobs) == 2
 
 

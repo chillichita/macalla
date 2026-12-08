@@ -84,7 +84,7 @@ def sent_texts(calls):
 def test_stranger_gets_nothing_for_message_and_button():
     dp, bot, api, calls = setup()
 
-    feed(dp, bot, msg("/start", STRANGER, command=True), button("m:mo:4:0", STRANGER))
+    feed(dp, bot, msg("/start", STRANGER, command=True), button("n:mo:4:0", STRANGER))
 
     assert calls == [] and api.list_videos.await_count == 0
 
@@ -102,7 +102,7 @@ def test_start_sends_home_with_buttons():
 def test_button_press_is_parsed_edited_and_answered():
     dp, bot, api, calls = setup()
 
-    feed(dp, bot, button("m:dl:4:0"))
+    feed(dp, bot, button("n:dl:4:0"))
 
     assert any(isinstance(c, EditMessageText) and "Удалить #4?" in c.text for c in calls)
     assert sum(isinstance(c, AnswerCallbackQuery) for c in calls) == 1
@@ -111,7 +111,7 @@ def test_button_press_is_parsed_edited_and_answered():
 def test_note_flow_text_goes_to_the_note_not_to_link_intake():
     dp, bot, api, calls = setup()
 
-    feed(dp, bot, button("m:nt:4:0"), msg("моя заметка", mid=3))
+    feed(dp, bot, button("n:nt:4:0"), msg("моя заметка", mid=3))
 
     api.patch_note.assert_awaited_once_with(ALLOWED, 4, "моя заметка")
     assert any(isinstance(c, EditMessageText) and c.text == "✅ Заметка сохранена для #4" for c in calls)
@@ -130,7 +130,7 @@ def test_without_a_mode_plain_text_gets_the_hint_and_a_link_is_posted():
 def test_link_only_message_in_note_mode_cancels_it_and_is_taken_as_a_new_video():
     dp, bot, api, calls = setup()
 
-    feed(dp, bot, button("m:nt:4:0"), msg("https://vm.tiktok.com/abc/", mid=3))
+    feed(dp, bot, button("n:nt:4:0"), msg("https://vm.tiktok.com/abc/", mid=3))
 
     assert api.patch_note.await_count == 0 and api.post_link.await_count == 1
     assert any(isinstance(c, EditMessageText) and "вы прислали ссылку" in c.text for c in calls)
@@ -139,7 +139,7 @@ def test_link_only_message_in_note_mode_cancels_it_and_is_taken_as_a_new_video()
 def test_command_in_a_mode_cancels_it_and_still_runs():
     dp, bot, api, calls = setup()
 
-    feed(dp, bot, button("m:nt:4:0"), msg("/start", mid=3, command=True), msg("текст", mid=4))
+    feed(dp, bot, button("n:nt:4:0"), msg("/start", mid=3, command=True), msg("текст", mid=4))
 
     assert any("Macalla" in (t or "") for t in sent_texts(calls))
     assert api.patch_note.await_count == 0

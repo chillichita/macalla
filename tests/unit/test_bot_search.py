@@ -390,7 +390,7 @@ def test_old_search_mode_text_is_searched_and_the_cancel_button_removed(deadline
 
 @pytest.mark.parametrize(
     "update",
-    [msg("/archive", command=True), msg("Архив"), msg(TT + "abc"), button("m:op:4:0")],
+    [msg("/archive", command=True), msg("Архив"), msg(TT + "abc"), button("n:op:4:0")],
     ids=["command", "bottom_button", "link", "inline_button"],
 )
 def test_old_search_mode_is_dropped_by_any_other_action(update):
@@ -406,7 +406,7 @@ def test_old_search_cancel_button_still_says_cancelled():
     # 50 is the message that the button helper presses on.
     dp, bot, api, calls, state = old_search_mode(prompt=50)
 
-    feed(dp, bot, button("m:cx:0:2"))
+    feed(dp, bot, button("n:cx:0:2"))
 
     edits = [c for c in calls if isinstance(c, EditMessageText)]
     assert edits and edits[-1].text == "Поиск отменён" and not edits[-1].reply_markup
