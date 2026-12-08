@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
-from unit.test_worker_pipeline import _Mod
+from unit.test_worker_pipeline import _Mod, system_prompt, user_prompt
 
 from app.config import settings
 
@@ -330,3 +330,14 @@ def test_answer_question_leaves_other_questions_pending(two, llm):
     answer(mine)
 
     assert row(two, theirs)["status"] == "pending" and row(two, mine)["status"] == "done"
+
+
+@pytest.mark.parametrize("language,expected", [("en", "на английском"), ("ru", "на русском"), (None, "на украинском")])
+def test_answer_question_asks_for_the_language_of_the_bot(db, llm, language, expected):
+    db.video(TG_A, "done", ai_summary="борщ")
+    db.sql("update users set language = :l", l=language)
+
+    answer(add_question(db))
+
+    (call,) = llm.calls
+    assert expected in system_prompt(call) and expected in user_prompt(call)

@@ -62,7 +62,7 @@ def test_voice_command_words_of_the_three_languages():
 def test_english_summary_is_requested_after_the_data_too():
     from app.worker import pipeline
 
-    assert "английском" in pipeline._IN_LANGUAGE["en"]
+    assert "английском" in pipeline.IN_LANGUAGE["en"]
 
 
 def test_the_summary_language_is_repeated_after_the_transcript():
