@@ -19,9 +19,9 @@ from unit.test_bot_ux_a_base import (
     video,
 )
 
-DONE_ROWS = [["Текст видео", "В TikTok ↗"], ["Теги (2)", "Заметка"], ["Удалить"]]
-ERROR_ROWS = [["Повторить", "В TikTok ↗"], ["Удалить"]]
-NO_RETRY_ROWS = [["В TikTok ↗"], ["Удалить"]]
+DONE_ROWS = [["Текст видео", "В TikTok ↗"], ["Теги (2)", "Заметка"], ["Поделиться", "Удалить"]]
+ERROR_ROWS = [["Повторить", "В TikTok ↗"], ["Поделиться", "Удалить"]]
+NO_RETRY_ROWS = [["В TikTok ↗"], ["Поделиться", "Удалить"]]
 EXHAUSTED = "Попытки закончились. Удалите видео и пришлите ссылку заново."
 
 # Each value is (first sentence, the rest of the text shown while a retry is possible).
@@ -68,7 +68,7 @@ def test_card_done_buttons_are_text_and_tiktok_then_tags_and_note_then_delete():
 def test_card_done_without_transcript_has_no_text_button(transcript):
     w = card(transcript=transcript)
 
-    assert w.rows() == [["В TikTok ↗"], ["Теги (2)", "Заметка"], ["Удалить"]]
+    assert w.rows() == [["В TikTok ↗"], ["Теги (2)", "Заметка"], ["Поделиться", "Удалить"]]
 
 
 @pytest.mark.parametrize(
@@ -87,6 +87,22 @@ def test_card_tiktok_button_opens_the_video_url():
     assert w.button(CARD, "В TikTok ↗").url == "https://www.tiktok.com/@a/video/777"
 
 
+def test_card_share_button_offers_telegram_and_copy_then_returns_to_the_card():
+    url = "https://www.tiktok.com/@a/video/777"
+    w = card(url=url, transcript="речь")
+
+    w.press("sh")
+
+    assert w.rows() == [["Отправить в Telegram"], ["Копировать ссылку"], ["◀ Назад"]]
+    shared = "https://t.me/share/url?url=https%3A%2F%2Fwww.tiktok.com%2F%40a%2Fvideo%2F777"
+    assert w.button(CARD, "Отправить в Telegram").url == shared
+    assert w.button(CARD, "Копировать ссылку").copy_text.text == url
+
+    w.press("nd")
+
+    assert w.rows() == DONE_ROWS
+
+
 def test_card_error_buttons_are_retry_and_tiktok_then_delete():
     w = failed()
 
@@ -101,10 +117,10 @@ def test_card_error_without_possible_retry_has_no_retry_button(over):
 
 
 @pytest.mark.parametrize("status", ["pending", "processing"])
-def test_card_unfinished_video_has_only_the_tiktok_button(status):
+def test_card_unfinished_video_has_only_tiktok_and_share(status):
     w = card(status=status, transcript="речь")
 
-    assert w.rows() == [["В TikTok ↗"]]
+    assert w.rows() == [["В TikTok ↗"], ["Поделиться"]]
 
 
 @pytest.mark.parametrize("status", ["pending", "processing"])

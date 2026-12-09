@@ -156,6 +156,12 @@ async def a_tags_done(c: Ctx) -> None:
         await _back_to_card(c, v)
 
 
+async def a_share(c: Ctx) -> None:
+    v = await c.video()
+    if v:
+        await ui.edit_markup(c.bot, c.chat, c.msg, ui.share_kb(v, back=await c.back()))
+
+
 async def a_note(c: Ctx) -> None:
     v = await c.done_video()
     if v:
@@ -414,14 +420,6 @@ async def a_search_word(c: Ctx) -> None:
     await _results(c, (THANKS + GREETINGS)[c.cb.i])
 
 
-async def a_filter(c: Ctx) -> None:
-    await _results(c, None, errors=c.cb.i == 1, processing=c.cb.i == 2)
-
-
-async def a_archive(c: Ctx) -> None:
-    await _results(c, None)
-
-
 async def a_open(c: Ctx) -> None:
     v = await c.video()
     if v:
@@ -451,13 +449,13 @@ async def a_back(c: Ctx) -> None:
 
 # "mo", "ls" and "tt" come from keyboards that are no longer sent; they redraw the current screen.
 _ACTIONS = {
-    "mo": a_redraw, "ls": a_redraw, "tv": a_text,
+    "mo": a_redraw, "ls": a_redraw, "tv": a_text, "sh": a_share,
     "tg": a_tags, "tt": a_tags, "tm": a_tags_remove, "tx": lambda c: a_tag(c, True), "tr": lambda c: a_tag(c, False),
     "td": a_tags_done, "ta": lambda c: a_input(c, "tag", "tag_ask"),
     "nt": a_note, "na": lambda c: a_input(c, "note", "note_append"), "nw": lambda c: a_input(c, "note", "note_replace"),
     "ne": a_erase, "nd": a_note_done, "nu": a_restore, "cx": a_cancel,
     "dl": a_delete_preview, "dn": a_delete_cancel, "dy": a_delete, "rt": a_retry,
-    "pg": a_page, "fl": a_filter, "ar": a_archive, "op": a_open, "bo": a_send_card, "kv": a_send_card, "ag": a_write_again, "bk": a_back,
+    "pg": a_page, "fl": lambda c: _results(c, None, errors=c.cb.i == 1, processing=c.cb.i == 2), "ar": lambda c: _results(c, None), "op": a_open, "bo": a_send_card, "kv": a_send_card, "ag": a_write_again, "bk": a_back,
     "sw": a_search_word, "st": a_tag_results, "sb": a_to_search,
     "tl": lambda c: _tag_index(c, c.cb.i), "to": a_open_tag, "tb": a_to_tags,
     **dict.fromkeys(voice.BUTTONS, voice.press), "lg": language.press,

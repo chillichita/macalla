@@ -115,7 +115,7 @@ def test_delete_command_cancel_shows_the_card():
 
     w.tap(m.id, "Отмена")
 
-    assert "Борщ" in w.text(m.id) and ["Удалить"] in w.rows(m.id)
+    assert "Борщ" in w.text(m.id) and ["Поделиться", "Удалить"] in w.rows(m.id)
     assert writes(w) == []
 
 
@@ -228,7 +228,7 @@ def test_retry_command_for_a_final_error_shows_the_card_without_asking_the_api(r
     new = w.command("retry", "4")
 
     (m,) = new
-    assert expected in plain(m.text) and rows(m.markup) == [["В TikTok ↗"], ["Удалить"]]
+    assert expected in plain(m.text) and rows(m.markup) == [["В TikTok ↗"], ["Поделиться", "Удалить"]]
     assert w.api.names("retry_video") == []
 
 
@@ -239,7 +239,7 @@ def test_retry_command_at_the_limit_shows_the_card_with_the_reason():
 
     (m,) = new
     assert "Попытки закончились" in plain(m.text)
-    assert rows(m.markup) == [["В TikTok ↗"], ["Удалить"]]
+    assert rows(m.markup) == [["В TikTok ↗"], ["Поделиться", "Удалить"]]
     assert (ALLOWED, VID) not in w.store.msgs
 
 

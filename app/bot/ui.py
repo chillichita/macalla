@@ -1,17 +1,19 @@
 import asyncio
 import logging
 import time
+from urllib.parse import quote
 
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
-from aiogram.types import InlineKeyboardButton as Btn
 from aiogram.types import (
+    CopyTextButton,
     InlineKeyboardMarkup,
     KeyboardButton,
     Message,
     ReplyKeyboardMarkup,
 )
+from aiogram.types import InlineKeyboardButton as Btn
 
 from app.bot.api_client import BotApiError
 from app.bot.links import MAX_LINKS
@@ -73,19 +75,28 @@ def keyboard(*rows: list[Btn]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[row for row in rows if row])
 
 
+def share_kb(v: dict, *, back: bool = False) -> InlineKeyboardMarkup:
+    url = v["url"]
+    return keyboard([Btn(text=t(lang(), "btn_share_tg"), url=f"https://t.me/share/url?url={quote(url, safe='')}")],
+                    [Btn(text=t(lang(), "btn_copy_link"), copy_text=CopyTextButton(text=url))],
+                    [text_button("btn_back", a="nd", v=v["id"])],
+                    [text_button("btn_to_results", a="bk")] if back else [])
+
+
 def card_kb(v: dict, *, back: bool = False) -> InlineKeyboardMarkup:
     vid, status = v["id"], v.get("status")
     tiktok = [Btn(text=t(lang(), "btn_tiktok"), url=v["url"])] if v.get("url") else []
+    share = [text_button("btn_share", a="sh", v=vid)] if v.get("url") else []
     if status == "done":
         rows = [
             ([text_button("btn_text", a="tv", v=vid)] if v.get("transcript") else []) + tiktok,
             [button(t(lang(), "btn_tags", n=len(tag_names(v))), a="tg", v=vid), text_button("btn_note", a="nt", v=vid)],
-            [text_button("btn_delete", a="dl", v=vid)],
+            share + [text_button("btn_delete", a="dl", v=vid)],
         ]
     elif status == "error":
-        rows = [([text_button("btn_retry", a="rt", v=vid)] if can_retry(v) else []) + tiktok, [text_button("btn_delete", a="dl", v=vid)]]
+        rows = [([text_button("btn_retry", a="rt", v=vid)] if can_retry(v) else []) + tiktok, share + [text_button("btn_delete", a="dl", v=vid)]]
     else:
-        rows = [tiktok]
+        rows = [tiktok, share]
     return keyboard(*rows, [text_button("btn_to_results", a="bk")] if back else [])
 
 

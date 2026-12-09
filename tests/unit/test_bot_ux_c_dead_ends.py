@@ -50,7 +50,7 @@ def test_retry_command_that_cannot_retry_starts_the_error_card_with_the_refusal(
     shown = lines(w.chat.msgs[m.id].text)
     assert shown[0] == REFUSED
     assert any(explanation in line for line in shown[1:]) and any("Борщ" in line for line in shown[1:])
-    assert w.rows(m.id) == [["В TikTok ↗"], ["Удалить"]]
+    assert w.rows(m.id) == [["В TikTok ↗"], ["Поделиться", "Удалить"]]
     assert w.api.videos[41]["status"] == "error"
 
 
