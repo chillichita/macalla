@@ -1,5 +1,6 @@
 import logging
 import threading
+import time
 from collections.abc import Callable
 
 from redis.exceptions import LockError, RedisError
@@ -10,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import Tag, User, Video, VideoTag
 from app.db.session import get_sync_sessionmaker
+from app.shared.logs import where
 from app.shared.schemas import DEFAULT_LANGUAGE
 from app.shared.tags import MAX_TAGS_PER_VIDEO
 from app.worker.infra import (
@@ -74,7 +76,18 @@ def process_video(video_id: int) -> None:
     heartbeat = threading.Thread(target=_keep_lock, args=(lock, stop), daemon=True)
     heartbeat.start()
 
+    timed: tuple[str, float] | None = None
+
+    def end_stage() -> None:
+        nonlocal timed
+        if timed:
+            log.info("video %s: %s took %.1f s", video_id, timed[0], time.monotonic() - timed[1])
+        timed = None
+
     def announce(stage: str) -> None:
+        nonlocal timed
+        end_stage()
+        timed = (stage, time.monotonic())
         try:
             publish_stage(r, number, user_id, telegram_id, stage)
         # The job's time limit may strike here and must still end the job.
@@ -85,7 +98,13 @@ def process_video(video_id: int) -> None:
             log.warning("stage of video %s not published: %s", video_id, type(e).__name__)
 
     try:
+        started = time.monotonic()
         final = _process(video_id, r, announce, summary_language or DEFAULT_LANGUAGE)
+        end_stage()
+        if final:
+            status, reason = final
+            outcome = f"error {reason}" if status == "error" else status
+            log.info("video %s: %s in %.1f s", video_id, outcome, time.monotonic() - started)
         # Publish after the commit; a lost event must not change the job result.
         if final:
             try:
@@ -113,6 +132,7 @@ def _process(video_id: int, r, announce: Callable[[str], None],
         if not claimed:
             return
         user_id, url = claimed
+        log.info("video %s: started", video_id)
         existing = list(s.scalars(
             select(Tag.name).join(VideoTag, VideoTag.tag_id == Tag.id)
             .where(Tag.user_id == user_id, VideoTag.removed.is_(False))
@@ -131,10 +151,11 @@ def _process(video_id: int, r, announce: Callable[[str], None],
     except Exception as e:
         if isinstance(e, PipelineError):
             code = e.code
+            log.warning("video %s failed: %s at %s", video_id, code, where(e))
         else:
             code = "timeout" if isinstance(e, JobTimeoutException) else "internal_error"
-            # Log the type only, because the exception text may hold paths and URLs.
-            log.error("video %s failed: %s", video_id, type(e).__name__)
+            # Log no exception text, which may hold paths and URLs.
+            log.error("video %s failed: %s at %s", video_id, type(e).__name__, where(e))
         job = get_current_job()
         if isinstance(e, PipelineError) and e.transient and job and job.retries_left:
             # A row waiting for its retry must be 'pending', or requeue_stale counts it as a dead worker.
@@ -158,7 +179,7 @@ def _process(video_id: int, r, announce: Callable[[str], None],
                 attach_ai_tags(s, video_id, user_id, res.tags)
     # The save rolled back (deadlock, database restart), so do not leave the row in 'processing'.
     except Exception as e:
-        log.error("final save of video %s failed: %s", video_id, type(e).__name__)
+        log.error("final save of video %s failed: %s at %s", video_id, type(e).__name__, where(e))
         with Session.begin() as s:
             hit = s.execute(update(Video).where(*_processing(video_id)).values(
                 status="error", error_reason="internal_error").returning(Video.id)).first()
