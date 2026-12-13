@@ -536,7 +536,7 @@ def test_batch_summary_names_saved_failed_duplicate_unsupported_and_sends_no_car
     final = bot.edits[-1]["text"]
     assert "Готово: сохранено 2 из 3" in final and "Ошибок: 1" in final
     assert "#11 Борщ" in final and "#13 Суп" in final and "#12 не получилось: не удалось скачать видео" in final
-    assert "Уже были в архиве: #5" in final and "Другие площадки, пока не поддерживаются: 1" in final and "Не ссылки TikTok: 1" in final
+    assert "Уже были в архиве: #5" in final and "Другие площадки, пока не поддерживаются: 1" in final and "Не ссылки на видео: 1" in final
     assert sorted(api.marked) == [11, 12, 13]
     assert store.batch == set()
 

@@ -26,7 +26,7 @@ from unit.test_bot_ux_b_base import (
     numbered,
 )
 
-EMPTY_ARCHIVE = "Пока пусто. Сначала пришлите ссылку на TikTok."
+EMPTY_ARCHIVE = "Пока пусто. Сначала пришлите ссылку на видео."
 NOTHING_FOUND = "Ничего не найдено. Попробуйте другое слово или пришлите ссылку."
 NO_ERRORS = "Ошибок нет"
 RETRY_HINT = "Откройте видео. Кнопка «Повторить» есть там, где повтор возможен."
@@ -311,7 +311,7 @@ def test_messages_use_only_the_allowed_emoji():
     ranges = ((0x2190, 0x21FF), (0x2300, 0x23FF), (0x25A0, 0x27BF), (0x2B00, 0x2BFF), (0x1F000, 0x1FAFF))
 
     # The greeting and thanks replies are the only places for their own emoji.
-    two = ("\U0001F44B Привет! Пришлите ссылку на TikTok или слово для поиска",
+    two = ("\U0001F44B Привет! Пришлите ссылку на видео TikTok или Instagram или слово для поиска",
            "\U0001F60A Всегда пожалуйста! Присылайте ещё ссылки")
 
     found = {c for v in all_texts().values() if v not in two for c in v if any(a <= ord(c) <= b for a, b in ranges)}

@@ -32,7 +32,7 @@ from bot_support import ALLOWED, STRANGER, make_video
 from unit.test_bot_ux_a_base import TT, patch_settings
 from unit.test_bot_wiring import NOW, button, feed, msg, setup
 
-HINT = "Я понимаю ссылки TikTok, слова для поиска и голосовые. Пришлите ссылку, напишите или скажите слово."
+HINT = "Я понимаю ссылки TikTok и Instagram, слова для поиска и голосовые. Пришлите ссылку, напишите или скажите слово."
 WAITING = {
     kind: f"Жду {what} для #4. Напишите или скажите его, либо нажмите «Отмена» выше."
     for kind, what in (("note", "текст заметки"), ("tag", "тег"))
@@ -110,7 +110,7 @@ def test_on_media_without_a_link_gets_one_hint_with_the_bottom_keyboard(kind):
     (m,) = sent(calls)
     assert m.text == HINT and isinstance(m.reply_markup, ReplyKeyboardMarkup)
     assert [[b.text for b in row] for row in m.reply_markup.keyboard] == [["Архив", "По тегам"]]
-    assert m.reply_markup.input_field_placeholder == "Ссылка TikTok или слово для поиска"
+    assert m.reply_markup.input_field_placeholder == "Ссылка TikTok, Instagram или слово для поиска"
     assert api.search.await_count == 0 and api.post_link.await_count == 0
 
 

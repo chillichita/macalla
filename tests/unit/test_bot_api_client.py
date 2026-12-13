@@ -85,7 +85,7 @@ def test_request_204_returns_none():
     assert _run(handler, lambda c: c.request("DELETE", "/x", 1)) is None
 
 
-def test_post_link_posts_url_with_source_tiktok():
+def test_post_link_posts_only_the_url():
     seen = {}
 
     async def handler(request):
@@ -100,7 +100,7 @@ def test_post_link_posts_url_with_source_tiktok():
     assert seen == {
         "method": "POST",
         "path": "/api/links",
-        "body": {"url": "https://vm.tiktok.com/abc", "source": "tiktok"},
+        "body": {"url": "https://vm.tiktok.com/abc"},
         "tg": "777",
     }
     assert res["id"] == 9

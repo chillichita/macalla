@@ -76,13 +76,10 @@ def test_extract_links_entities_none_is_accepted():
         "https://www.youtube.com/watch?v=abc",
         "https://m.youtube.com/watch?v=abc",
         "https://youtu.be/abc",
-        "https://www.instagram.com/reel/abc/",
-        "https://instagram.com/p/abc",
-        "https://instagr.am/p/abc",
         "https://YouTube.com/watch?v=abc",
     ],
 )
-def test_is_unsupported_youtube_instagram_hosts_true(url):
+def test_is_unsupported_youtube_hosts_true(url):
     from app.bot.links import is_unsupported
 
     assert is_unsupported(url) is True
@@ -108,7 +105,7 @@ def test_is_unsupported_other_hosts_false(url):
 def test_unsupported_hosts_constant_matches_plan():
     from app.bot.links import UNSUPPORTED_HOSTS
 
-    assert set(UNSUPPORTED_HOSTS) == {"youtube.com", "youtu.be", "instagram.com", "instagr.am"}
+    assert set(UNSUPPORTED_HOSTS) == {"youtube.com", "youtu.be"}
 
 
 @pytest.mark.parametrize("text,expected", [

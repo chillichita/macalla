@@ -111,7 +111,7 @@ def test_batch_of_only_known_videos_says_they_are_all_in_the_archive():
 @pytest.mark.parametrize(
     "error,expected",
     [
-        (api_error("host_not_allowed"), "Не ссылки TikTok: 1"),
+        (api_error("host_not_allowed"), "Не ссылки на видео: 1"),
         (api_error("invalid_url"), None),
         (api_error("photo_unsupported"), "Посты с фото"),
         (api_error("resolve_failed", 502), None),

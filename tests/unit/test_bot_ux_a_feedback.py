@@ -115,7 +115,7 @@ def test_link_intake_failed_duplicate_is_labelled_as_a_processing_error():
     "code,status,expected",
     [
         ("invalid_url", 422,
-         "❗ Не похоже на ссылку на видео TikTok. В приложении: «Поделиться» → «Копировать ссылку», и пришлите её сюда"),
+         "❗ Не похоже на ссылку на видео. В приложении: «Поделиться» → «Копировать ссылку», и пришлите её сюда"),
         ("photo_unsupported", 422, "❗ Посты с фото пока не поддерживаются"),
         ("resolve_failed", 502, "❗ Не удалось раскрыть ссылку. Пришлите её ещё раз через минуту"),
         ("api_unavailable", 0, "❗ Сервис временно недоступен. Пришлите ссылку ещё раз через пару минут"),
@@ -170,7 +170,7 @@ def test_link_intake_resent_accepted_message_is_the_one_remembered_for_the_resul
     assert w.store.msgs[ALLOWED, 13] == (ALLOWED, new[-1].id)
 
 
-@pytest.mark.parametrize("url", ["https://youtu.be/abc", "https://www.instagram.com/reel/abc/"])
+@pytest.mark.parametrize("url", ["https://youtu.be/abc", "https://www.youtube.com/shorts/abc"])
 def test_link_intake_unsupported_platform_is_answered_at_once(url):
     w = intake()
 

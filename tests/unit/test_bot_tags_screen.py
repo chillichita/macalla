@@ -19,7 +19,7 @@ from unit.test_bot_ux_b_base import BACK, NEXT, PREV, UNAVAILABLE, numbered
 
 SEARCHING = "⏳ Ищу…"
 HINT = "Нажмите тег, чтобы увидеть видео."
-NO_TAGS = "Тегов пока нет. Они появляются после обработки видео: пришлите ссылку на TikTok."
+NO_TAGS = "Тегов пока нет. Они появляются после обработки видео: пришлите ссылку на видео."
 TO_TAGS = "◀ К тегам"
 TO_SEARCH = "◀ К поиску"
 

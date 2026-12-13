@@ -85,18 +85,19 @@ def share_kb(v: dict, *, back: bool = False) -> InlineKeyboardMarkup:
 
 def card_kb(v: dict, *, back: bool = False) -> InlineKeyboardMarkup:
     vid, status = v["id"], v.get("status")
-    tiktok = [Btn(text=t(lang(), "btn_tiktok"), url=v["url"])] if v.get("url") else []
+    label = "btn_instagram" if v.get("source") == "instagram" else "btn_tiktok"
+    original = [Btn(text=t(lang(), label), url=v["url"])] if v.get("url") else []
     share = [text_button("btn_share", a="sh", v=vid)] if v.get("url") else []
     if status == "done":
         rows = [
-            ([text_button("btn_text", a="tv", v=vid)] if v.get("transcript") else []) + tiktok,
+            ([text_button("btn_text", a="tv", v=vid)] if v.get("transcript") else []) + original,
             [button(t(lang(), "btn_tags", n=len(tag_names(v))), a="tg", v=vid), text_button("btn_note", a="nt", v=vid)],
             share + [text_button("btn_delete", a="dl", v=vid)],
         ]
     elif status == "error":
-        rows = [([text_button("btn_retry", a="rt", v=vid)] if can_retry(v) else []) + tiktok, share + [text_button("btn_delete", a="dl", v=vid)]]
+        rows = [([text_button("btn_retry", a="rt", v=vid)] if can_retry(v) else []) + original, share + [text_button("btn_delete", a="dl", v=vid)]]
     else:
-        rows = [tiktok, share]
+        rows = [original, share]
     return keyboard(*rows, [text_button("btn_to_results", a="bk")] if back else [])
 
 

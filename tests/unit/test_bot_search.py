@@ -30,8 +30,8 @@ from unit.test_bot_wiring import button, feed, msg, setup
 THANKS = ("спасибо", "спс", "дякую", "thanks")
 GREETINGS = ("привет", "здравствуйте", "привіт", "hello", "hi")
 THANKS_REPLY = "\U0001F60A Всегда пожалуйста! Присылайте ещё ссылки"
-GREETING_REPLY = "\U0001F44B Привет! Пришлите ссылку на TikTok или слово для поиска"
-PLACEHOLDER = "Ссылка TikTok или слово для поиска"
+GREETING_REPLY = "\U0001F44B Привет! Пришлите ссылку на видео TikTok или Instagram или слово для поиска"
+PLACEHOLDER = "Ссылка TikTok, Instagram или слово для поиска"
 NOTHING = "Ничего не найдено. Попробуйте другое слово или пришлите ссылку."
 FIND = "\n".join([
     "<b>Найти</b>",

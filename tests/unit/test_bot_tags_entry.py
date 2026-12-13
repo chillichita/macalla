@@ -18,7 +18,7 @@ from unit.test_bot_wiring import button, feed, msg, setup
 
 SEARCHING = "⏳ Ищу…"
 KEYBOARD = [["Архив", "По тегам"]]
-PLACEHOLDER = "Ссылка TikTok или слово для поиска"
+PLACEHOLDER = "Ссылка TikTok, Instagram или слово для поиска"
 NOTE_CANCELLED = "Заметка не сохранена: отменено."
 TAG_CANCELLED = "Тег не добавлен: отменено."
 FIND = "\n".join([
@@ -77,7 +77,7 @@ def start_text(count_line: str) -> str:
 
     return "\n".join([
         "<b>Macalla</b>",
-        "Привет! Я сохраняю видео TikTok в ваш личный архив: распознаю речь, пишу резюме и ставлю теги, "
+        "Привет! Я сохраняю видео TikTok и Instagram в ваш личный архив: распознаю речь, пишу резюме и ставлю теги, "
         "чтобы видео было легко найти.",
         "",
         f"Пришлите ссылку, можно до {MAX_LINKS} в одном сообщении.",

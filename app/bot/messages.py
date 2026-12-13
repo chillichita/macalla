@@ -54,9 +54,9 @@ CARD_MAX = 4096
 CARD_TAGS = 5
 # Keep this in step with every code the worker and the API write to error_reason.
 ERR_CODES = ("download_failed", "too_long", "too_large", "audio_failed", "transcribe_failed", "transcribe_timeout",
-             "llm_error", "queue_unavailable", "internal_error", "timeout")
+             "llm_error", "queue_unavailable", "internal_error", "timeout", "photo_unsupported")
 # Retrying these would hit the same limit again.
-NO_RETRY = ("too_long", "too_large")
+NO_RETRY = ("too_long", "too_large", "photo_unsupported")
 
 
 def tg_len(text: str) -> int:

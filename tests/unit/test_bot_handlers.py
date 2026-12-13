@@ -220,7 +220,6 @@ def test_on_text_more_than_50_links_only_50_sent_and_reply_notes_dropped():
         "https://youtube.com/watch?v=abc",
         "https://youtu.be/abc",
         "https://m.youtube.com/watch?v=abc",
-        "https://www.instagram.com/reel/abc/",
     ],
 )
 def test_on_text_unsupported_host_not_sent_to_api_and_reply_says_unsupported(url):

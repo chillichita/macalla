@@ -288,7 +288,7 @@ def test_archive_button_after_deleting_the_last_video_shows_the_empty_archive():
 
     w.tap(m.id, "Архив")
 
-    assert w.text(m.id) == "Пока пусто. Сначала пришлите ссылку на TikTok." and w.rows(m.id) == []
+    assert w.text(m.id) == "Пока пусто. Сначала пришлите ссылку на видео." and w.rows(m.id) == []
 
 
 def test_browsing_buttons_call_the_api_with_the_current_users_id():
@@ -441,7 +441,7 @@ def test_batch_summary_without_numbers_has_no_buttons():
 
     bot = run_batch(api)
 
-    assert "Не ссылки TikTok: 4" in bot.edits[-1]["text"]
+    assert "Не ссылки на видео: 4" in bot.edits[-1]["text"]
     assert number_rows(bot.edits[-1].get("reply_markup")) == []
 
 

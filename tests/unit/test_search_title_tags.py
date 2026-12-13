@@ -262,7 +262,7 @@ def test_batch_photo_links_are_not_reported_as_not_tiktok_or_errors():
     final = batch_summary(api, links)
 
     assert BATCH_PHOTO.format(2) in final
-    assert "Не ссылки TikTok" not in final and "Ошибок" not in final
+    assert "Не ссылки на видео" not in final and "Ошибок" not in final
 
 
 def test_batch_photo_link_does_not_stop_the_videos_after_it():
@@ -294,7 +294,7 @@ def test_batch_photo_not_tiktok_and_failed_video_are_counted_separately():
 
     lines = final.splitlines()
     assert BATCH_PHOTO.format(1) in lines
-    assert "Не ссылки TikTok: 1" in lines and "❗ Ошибок: 1" in lines
+    assert "Не ссылки на видео: 1" in lines and "❗ Ошибок: 1" in lines
 
 
 def test_batch_of_only_photo_links_reports_all_of_them_and_marks_nothing():
@@ -304,7 +304,7 @@ def test_batch_of_only_photo_links_reports_all_of_them_and_marks_nothing():
     final = batch_summary(api, links)
 
     assert BATCH_PHOTO.format(4) in final
-    assert "Не ссылки TikTok" not in final and "Ошибок" not in final
+    assert "Не ссылки на видео" not in final and "Ошибок" not in final
     assert api.marked == []
 
 

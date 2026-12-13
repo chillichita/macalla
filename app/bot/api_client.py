@@ -40,7 +40,7 @@ class ApiClient:
             raise BotApiError(0, "api_unavailable") from None
 
     async def post_link(self, telegram_id: int, url: str) -> dict:
-        return await self.request("POST", "/api/links", telegram_id, json={"url": url, "source": "tiktok"})
+        return await self.request("POST", "/api/links", telegram_id, json={"url": url})
 
     async def defer_links(self, telegram_id: int, urls: list[str]) -> None:
         await self.request("POST", "/api/deferred", telegram_id, json={"urls": urls})

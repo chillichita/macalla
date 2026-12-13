@@ -8,7 +8,7 @@ from unit.test_bot_ux_b_base import BACK, NEXT, PREV, UNAVAILABLE, B, BApi, numb
 from unit.test_bot_ux_b_results import api_query
 
 NOTHING = "Ничего не найдено. Попробуйте другое слово или пришлите ссылку."
-EMPTY = "Пока пусто. Сначала пришлите ссылку на TikTok."
+EMPTY = "Пока пусто. Сначала пришлите ссылку на видео."
 TRUNCATED = "Ищу по первым 10 словам запроса."
 PARTIAL = "Все слова вместе не нашлись. Показываю видео, где есть часть из них."
 STALE = "❗ Эти кнопки устарели. Напишите слово ещё раз."
