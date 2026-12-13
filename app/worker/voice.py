@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 from app.config import settings
+from app.shared.logs import where
 from app.shared.voice import audio_key, result_key
 from app.worker.infra import get_redis
 from app.worker.pipeline import transcribe
@@ -31,6 +32,6 @@ def recognize(user_id: int, voice_id: str) -> None:
         try:
             result = {"status": "done", "text": _recognize(audio)}
         except Exception as e:
-            # Log the type only, because the exception text may hold paths or speech.
-            log.warning("voice not recognized: %s %s", type(e).__name__, getattr(e, "code", ""))
+            # Log no exception text, which may hold paths or speech.
+            log.warning("voice not recognized: %s %s at %s", type(e).__name__, getattr(e, "code", ""), where(e))
     r.set(result_key(user_id, voice_id), json.dumps(result, ensure_ascii=False), ex=settings.voice_result_ttl)

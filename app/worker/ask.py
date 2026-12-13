@@ -10,6 +10,7 @@ from sqlalchemy import func, or_, select, update
 from app.config import settings
 from app.db.models import Question, Tag, User, Video, VideoTag
 from app.db.session import get_sync_sessionmaker
+from app.shared.logs import where
 from app.shared.schemas import DEFAULT_LANGUAGE
 from app.shared.search import normalize, query_words, stem
 from app.worker.pipeline import IN_LANGUAGE, as_data, clean_text
@@ -139,8 +140,8 @@ def _answer(question_id: int) -> None:
         block = next(b for b in resp.content if b.type == "tool_use" and b.name == "save_answer")
         found, answer, ids = _checked(block.input, {i for i, _ in sent})
     except Exception as e:
-        # Log the type only, because the exception text may hold the question or the notes.
-        log.warning("question %s: model call failed: %s", question_id, type(e).__name__)
+        # Log no exception text, which may hold the question or the notes.
+        log.warning("question %s: model call failed: %s at %s", question_id, type(e).__name__, where(e))
         _finish(question_id, status="error", error_reason="llm_error", **tokens)
         return
     _finish(question_id, status="done", found=found, answer=answer, video_ids=ids, used=len(sent), total=len(archive),
@@ -152,5 +153,5 @@ def answer_question(question_id: int) -> None:
     try:
         _answer(question_id)
     except Exception as e:
-        log.error("question %s failed: %s", question_id, type(e).__name__)
+        log.error("question %s failed: %s at %s", question_id, type(e).__name__, where(e))
         _finish(question_id, status="error", error_reason="internal_error")
