@@ -1,6 +1,6 @@
 # Macalla
 
-A personal archive of TikTok videos. Send a link, get back what was said.
+A personal archive of TikTok and Instagram videos. Send a link, get back what was said.
 
 *Macalla* is Irish for "echo": the echo of what was said in your saved videos.
 
@@ -42,7 +42,7 @@ So I built one: forward a link to the bot, and it replies with a short summary a
 
 ## Key Features
 
-- **Link intake**: up to 50 TikTok links in one message, the ones over 10 a minute wait in a queue that survives restarts; short links, `m.`/`www.` hosts and tracking parameters all resolve to one video, so the same video is never stored twice.
+- **Link intake**: up to 50 TikTok or Instagram links in one message, the ones over 10 a minute wait in a queue that survives restarts; short links, `m.`/`www.` hosts and tracking parameters all resolve to one video, so the same video is never stored twice.
 - **Local transcription**: faster-whisper runs on your machine, no audio leaves it. The video file is deleted after processing, success or failure.
 - **AI summary and tags**: Claude Haiku 5.5 writes an "about" line plus 3-7 points when the video has advice or facts, a short title and 3-5 tags that prefer tags you already use.
 - **Search by plain text**: any message without a link is a search over all fields. All words must match; if none match together, videos matching some of them are shown, best first. Each result says where it matched.
@@ -92,7 +92,7 @@ flowchart LR
 
 ### The path of one video
 
-1. The bot sends the link to `POST /api/links`. The API checks that the host is TikTok, creates the record (no duplicate for the same user) and enqueues a job.
+1. The bot sends the link to `POST /api/links`. The API checks that the host is TikTok or Instagram, creates the record (no duplicate for the same user) and enqueues a job.
 2. The worker downloads the video (yt-dlp).
 3. Extracts the audio (ffmpeg).
 4. Transcribes it (faster-whisper).
@@ -109,7 +109,7 @@ Every request needs the `X-Api-Key` header; the bot also sends the user's Telegr
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/health` | Health check |
-| POST | `/api/links` | Add a TikTok link (10 per minute) |
+| POST | `/api/links` | Add a TikTok or Instagram link (10 per minute) |
 | GET | `/api/videos` | List videos: pagination, status filter, word search |
 | GET | `/api/videos/{id}` | Get one video |
 | PATCH | `/api/videos/{id}/tags` | Add or remove tags |
@@ -209,7 +209,7 @@ Run the first one daily with Task Scheduler; Docker must be running at that time
 
 - **Postgres is the truth, Redis is only transport**: a job lost with Redis is not a lost video. On worker start, rows stuck in `pending` or `processing` are queued again from their status.
 - **A link is not an identity**: the same TikTok video arrives as `vm.tiktok.com` short links, mobile hosts and URLs with tracking parameters. The duplicate key is a hash of the video id taken after the redirect, unique per user.
-- **Every outside input is hostile until checked**: only TikTok hosts are fetched, and the final host is checked again after a redirect; yt-dlp and ffmpeg get argument lists, never a shell string; the transcript is passed to the model as data, with a fixed JSON output schema.
+- **Every outside input is hostile until checked**: only TikTok and Instagram hosts are fetched, and the final host is checked again after a redirect; yt-dlp and ffmpeg get argument lists, never a shell string; the transcript is passed to the model as data, with a fixed JSON output schema.
 - **Each service gets only its own secrets**: compose passes variables one by one instead of a shared `env_file`; the worker has no API key, the API has no model key.
 - **Two drivers on purpose**: the API is async (asyncpg); the worker is sync (psycopg) and creates its engine per job, because RQ forks a process for each job.
 - **Local speech recognition is the weak spot**: songs, surzhyk and silent videos taught the summary to name its source and to admit when the speech was not understood.
@@ -224,7 +224,8 @@ Run the first one daily with Task Scheduler; Docker must be running at that time
 - [x] Encrypted database backups (see Backups)
 - [ ] Telegram Mini App for browsing and editing
 - [ ] Semantic search with embeddings (pgvector)
-- [ ] YouTube and Instagram as new sources
+- [x] Instagram as a second source (video posts and Reels)
+- [ ] YouTube as a new source
 - [ ] Cloud transcription presets and a monthly spending cap
 
 ## License
