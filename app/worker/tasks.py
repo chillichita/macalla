@@ -128,10 +128,10 @@ def _process(video_id: int, r, announce: Callable[[str], None],
     with Session.begin() as s:
         claimed = s.execute(
             update(Video).where(Video.id == video_id, Video.status.in_(("pending", "processing")))
-            .values(status="processing").returning(Video.user_id, Video.url)).first()
+            .values(status="processing").returning(Video.user_id, Video.url, Video.source)).first()
         if not claimed:
             return
-        user_id, url = claimed
+        user_id, url, source = claimed
         log.info("video %s: started", video_id)
         existing = list(s.scalars(
             select(Tag.name).join(VideoTag, VideoTag.tag_id == Tag.id)
@@ -147,7 +147,7 @@ def _process(video_id: int, r, announce: Callable[[str], None],
 
     try:
         res = run(url, existing, on_transcript=save_partial, pace=lambda: pace_download(r), on_stage=announce,
-                  summary_language=summary_language)
+                  summary_language=summary_language, source=source)
     except Exception as e:
         if isinstance(e, PipelineError):
             code = e.code

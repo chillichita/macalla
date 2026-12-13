@@ -204,14 +204,36 @@ def _ytdlp(args: list[str], url: str) -> subprocess.CompletedProcess:
         raise PipelineError("download_failed") from None
 
 
-def fetch_info(url: str) -> dict:
-    out = _ytdlp(["--dump-json", "--no-download", "--no-playlist"], url)
+def _instagram_post(info: dict) -> dict:
+    """Return the info of the video to take from the post, which may be a carousel."""
+    if info.get("_type") == "playlist":
+        for n, entry in enumerate(info.get("entries") or [], 1):
+            if isinstance(entry, dict) and entry.get("formats"):
+                # The author and the caption belong to the post, not to the slide.
+                post = {k: info[k] for k in ("description", "channel", "uploader", "tags") if info.get(k)}
+                info = {**entry, **post, "playlist_item": n}
+                break
+        else:
+            raise PipelineError("photo_unsupported", retry=False)
+    elif not info.get("formats"):
+        raise PipelineError("photo_unsupported", retry=False)
+    # The title is always "Video by <nick>", and the uploader is the display name rather than the nick.
+    return {**info, "title": None, "uploader": info.get("channel") or info.get("uploader")}
+
+
+def fetch_info(url: str, source: str = "tiktok") -> dict:
+    instagram = source == "instagram"
+    # Without the second flag a photo post fails like a dead link.
+    args = ["-J", "--ignore-no-formats-error", "--no-download"] if instagram else ["--dump-json", "--no-download", "--no-playlist"]
+    out = _ytdlp(args, url)
     try:
         info = json.loads(out.stdout)
     except Exception:
         raise PipelineError("download_failed") from None
     if not isinstance(info, dict):
         raise PipelineError("download_failed")
+    if instagram:
+        info = _instagram_post(info)
     duration, size = info.get("duration"), info.get("filesize") or info.get("filesize_approx")
     if isinstance(duration, (int, float)) and duration > settings.max_duration_sec:
         raise PipelineError("too_long")
@@ -220,11 +242,23 @@ def fetch_info(url: str) -> dict:
     return info
 
 
-def download(url: str, out: Path) -> None:
-    _ytdlp(["-f", "best[ext=mp4]", "-o", str(out), "--no-playlist", "--max-filesize", f"{settings.max_filesize_mb}M"], url)
+def download(url: str, out: Path, source: str = "tiktok", item: int | None = None) -> None:
+    # Only the speech is needed, and Instagram serves its audio apart from the picture.
+    fmt = "bestaudio/best" if source == "instagram" else "best[ext=mp4]"
+    pick = ["--playlist-items", str(item)] if item else ["--no-playlist"]
+    _ytdlp(["-f", fmt, "-o", str(out), *pick, "--max-filesize", f"{settings.max_filesize_mb}M"], url)
     # yt-dlp skips an oversized file with exit code 0 and writes nothing.
     if not out.exists() or out.stat().st_size == 0:
         raise PipelineError("too_large")
+
+
+def probe_duration(media: Path) -> float | None:
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(media)],
+                             capture_output=True, text=True, timeout=settings.ffmpeg_timeout, check=True)
+        return float(out.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
 
 
 def extract_audio(video: Path, audio: Path) -> None:
@@ -341,14 +375,20 @@ def compose(s: Summary, has_speech: bool, described: bool, language: str = "ru")
 
 def run(url: str, existing_tags: list[str], on_transcript: Callable[[PipelineResult], None] | None = None,
         pace: Callable[[], None] | None = None,
-        on_stage: Callable[[str], None] = lambda stage: None, summary_language: str = "ru") -> PipelineResult:
+        on_stage: Callable[[str], None] = lambda stage: None, summary_language: str = "ru",
+        source: str = "tiktok") -> PipelineResult:
     on_stage("downloading")
     with tempfile.TemporaryDirectory(prefix="macalla_") as tmp:
         if pace:
             pace()
-        info = fetch_info(url)
+        info = fetch_info(url, source)
         video, audio = Path(tmp) / "v.mp4", Path(tmp) / "a.mp3"
-        download(url, video)
+        download(url, video, source, info.get("playlist_item"))
+        # Instagram gives no length, so the limit can only be checked on the file.
+        if source == "instagram" and not info.get("duration"):
+            info["duration"] = probe_duration(video)
+            if (info["duration"] or 0) > settings.max_duration_sec:
+                raise PipelineError("too_long")
         extract_audio(video, audio)
         on_stage("transcribing")
         transcript, language = transcribe(audio, info.get("duration"))
