@@ -92,7 +92,7 @@ def no_network(url):
 
 
 def test_validate_and_hash_full_url_returns_canonical_and_hash_without_network():
-    assert urls.validate_and_hash(FULL, resolve=no_network) == (FULL, EXPECTED_HASH)
+    assert urls.validate_and_hash(FULL, resolve=no_network) == (FULL, EXPECTED_HASH, "tiktok")
 
 
 @pytest.mark.parametrize("raw", [
@@ -113,7 +113,7 @@ def test_validate_and_hash_short_link_matches_full_link_hash():
         seen.append(u)
         return FULL + "?foo=1"
 
-    url, h = urls.validate_and_hash(SHORT, resolve=resolve)
+    url, h, _ = urls.validate_and_hash(SHORT, resolve=resolve)
     assert seen == [SHORT] and h == EXPECTED_HASH
     assert url == FULL
 
@@ -123,7 +123,7 @@ def test_validate_and_hash_short_link_to_empty_author_matches_full_link_hash():
     def resolve(u):
         return "https://www.tiktok.com/@/video/" + VID + "?_r=1&utm_source=short_fallback"
 
-    url, h = urls.validate_and_hash(SHORT, resolve=resolve)
+    url, h, _ = urls.validate_and_hash(SHORT, resolve=resolve)
     assert h == EXPECTED_HASH
     assert url == "https://www.tiktok.com/@_/video/" + VID
 

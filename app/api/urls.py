@@ -12,7 +12,9 @@ from app.api.errors import ApiError
 
 log = logging.getLogger("macalla.api")
 
-ALLOWED_HOSTS = frozenset({"tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"})
+TIKTOK_HOSTS = frozenset({"tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"})
+INSTAGRAM_HOSTS = frozenset({"instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am", "www.instagr.am"})
+ALLOWED_HOSTS = TIKTOK_HOSTS | INSTAGRAM_HOSTS
 SHORT_HOSTS = frozenset({"vm.tiktok.com", "vt.tiktok.com"})
 MAX_URL_LEN = 2048
 MAX_HOPS = 5
@@ -21,12 +23,15 @@ HOP_TIMEOUT = 10
 TOTAL_TIMEOUT = 20
 # Accept ASCII digits without leading zeros, so that one video always gives one hash.
 _POST_PATH = re.compile(r"^/@([\w.\-]{0,64})/(video|photo)/([1-9][0-9]{0,24})/?$", re.ASCII)
+# The shortcode is case sensitive, and an optional author name may come before it.
+_IG_PATH = re.compile(r"^/(?:(p|reel|reels|tv)|[\w.]{1,30}/(p|reel))/([A-Za-z0-9_-]{5,64})/?$", re.ASCII)
+_IG_SHARE = re.compile(r"^/share/(?:(?:p|reel)/)?[A-Za-z0-9_-]{5,64}/?$", re.ASCII)
 # urlsplit silently drops newlines and tabs, and http.client rejects them.
 _BAD_CHARS = re.compile(r"[\x00-\x20\x7f]")
 
 
 def check_host(url: str) -> str:
-    """Return the lowercased host, or raise ApiError 422 unless the URL passes the TikTok allow-list."""
+    """Return the lowercased host, or raise ApiError 422 unless the URL passes the allow-list."""
     try:
         p = urlsplit(url)
         port = p.port
@@ -55,14 +60,44 @@ def parse_video(url: str) -> tuple[str, str]:
     return user, video_id
 
 
+def source_of(host: str) -> str:
+    return "instagram" if host in INSTAGRAM_HOSTS else "tiktok"
+
+
+def _is_redirect(url: str) -> bool:
+    """Tell whether the URL names no post itself and has to be resolved."""
+    host = check_host(url)
+    if host in INSTAGRAM_HOSTS and _IG_SHARE.match(urlsplit(url).path):
+        # A plain-http hop could be rewritten on the way, as for the short hosts.
+        if urlsplit(url).scheme != "https":
+            raise ApiError(422, "invalid_url")
+        return True
+    return host in SHORT_HOSTS
+
+
+def parse_post(url: str) -> tuple[str, str, str]:
+    """Return (stored url, url_hash, source) of a URL that names a video post."""
+    source = source_of(check_host(url))
+    if source == "tiktok":
+        user, video_id = parse_video(url)
+        return canonical_url(user, video_id), url_hash(video_id), source
+    m = _IG_PATH.match(urlsplit(url).path)
+    if not m:
+        raise ApiError(422, "invalid_url")
+    code = m.group(3)
+    # A reel keeps its form; every other post, old IGTV ones too, is a /p/ one.
+    kind = "reel" if (m.group(1) or m.group(2)) in ("reel", "reels") else "p"
+    return f"https://www.instagram.com/{kind}/{code}/", url_hash(code, source), source
+
+
 def canonical_url(user: str, video_id: str) -> str:
     # Short links redirect to /@/video/<id>, which has no author.
     return f"https://www.tiktok.com/@{user or '_'}/video/{video_id}"
 
 
-def url_hash(video_id: str) -> str:
-    # The "tiktok:" prefix keeps the ids of future sources apart.
-    return hashlib.sha256(f"tiktok:{video_id}".encode()).hexdigest()
+def url_hash(video_id: str, source: str = "tiktok") -> str:
+    # The prefix keeps the ids of the sources apart.
+    return hashlib.sha256(f"{source}:{video_id}".encode()).hexdigest()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -101,9 +136,9 @@ def resolve_short_link(url: str) -> str:
     for _ in range(MAX_HOPS):
         check_host(cur)
         nxt = urljoin(cur, _next_location(opener, cur, deadline))
-        if check_host(nxt) not in SHORT_HOSTS:
+        if not _is_redirect(nxt):
             try:
-                parse_video(nxt)
+                parse_post(nxt)
             except ApiError as e:
                 raise e if e.code == "photo_unsupported" else ApiError(422, "unresolved_link")
             return nxt
@@ -111,19 +146,22 @@ def resolve_short_link(url: str) -> str:
     raise ApiError(422, "unresolved_link")
 
 
-def validate_and_hash(raw: str, resolve: Callable[[str], str] = resolve_short_link) -> tuple[str, str]:
-    """Return (canonical url, url_hash), or raise ApiError for a rejected or unresolvable link."""
+def validate_and_hash(raw: str, resolve: Callable[[str], str] = resolve_short_link) -> tuple[str, str, str]:
+    """Return (stored url, url_hash, source), or raise ApiError for a rejected or unresolvable link."""
     if len(raw) > MAX_URL_LEN:
         raise ApiError(422, "invalid_url")
     raw = raw.strip()
     if _BAD_CHARS.search(raw):
         raise ApiError(422, "invalid_url")
     try:
-        short = check_host(raw) in SHORT_HOSTS
+        short = _is_redirect(raw)
     # host_not_allowed is reserved for redirect targets; a foreign link is just unsupported.
     except ApiError as e:
         raise ApiError(422, "invalid_url") if e.code == "host_not_allowed" else e
-    final = resolve(raw) if short else raw
-    check_host(final)
-    user, vid = parse_video(final)
-    return canonical_url(user, vid), url_hash(vid)
+    if not short:
+        return parse_post(raw)
+    final = resolve(raw)
+    try:
+        return parse_post(final)
+    except ApiError as e:
+        raise ApiError(422, "unresolved_link") if e.code == "invalid_url" else e

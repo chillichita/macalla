@@ -21,10 +21,8 @@ TagName = Annotated[str, Field(max_length=64)]
 
 
 class LinkCreate(BaseModel):
-    # This only bounds the body; the URL length limit lives in validate_and_hash.
+    # Never accept user_id from the client. This only bounds the body; the URL length limit lives in validate_and_hash.
     url: str = Field(max_length=8192)
-    # Never accept user_id from the client.
-    source: str = "tiktok"
 
 
 class DeferredCreate(BaseModel):
@@ -70,6 +68,7 @@ class TagCount(BaseModel):
 class VideoOut(BaseModel):
     id: int
     url: str
+    source: str = "tiktok"
     status: str
     error_reason: str | None = None
     title: str | None = None

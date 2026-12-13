@@ -41,16 +41,6 @@ def test_link_result_exposes_id_status_url_duplicate_requeued(api):
     assert {"id", "status", "url", "duplicate", "requeued"} <= set(body)
 
 
-def test_source_other_than_tiktok_is_422_invalid_url(api):
-    r = api.post_link(body={"url": FULL, "source": "youtube"})
-    assert r.status_code == 422 and err(r)["code"] == "invalid_url"
-    assert api.count("videos") == 0
-
-
-def test_source_tiktok_explicit_is_accepted(api):
-    assert api.post_link(body={"url": FULL, "source": "tiktok"}).status_code == 201
-
-
 def test_missing_url_field_is_422_and_creates_nothing(api):
     assert api.post_link(body={}).status_code == 422
     assert api.count("videos") == 0

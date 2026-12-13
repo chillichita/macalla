@@ -102,13 +102,11 @@ async def create_link(
     queue=Depends(get_queue),
     resolve=Depends(get_resolver),
 ):
-    if body.source != "tiktok":
-        raise ApiError(422, "invalid_url")
-    url, h = await asyncio.to_thread(validate_and_hash, body.url, resolve)
+    url, h, source = await asyncio.to_thread(validate_and_hash, body.url, resolve)
     # The second pass covers a row deleted between the INSERT and the SELECT.
     for _ in range(2):
         new = (await s.execute(
-            insert(Video).values(user_id=user.id, url_hash=h, url=url, status="pending")
+            insert(Video).values(user_id=user.id, url_hash=h, url=url, source=source, status="pending")
             .on_conflict_do_nothing(index_elements=["user_id", "url_hash"]).returning(Video.id, Video.number)
         )).one_or_none()
         if new:
