@@ -41,6 +41,7 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       API_KEY: ${API_KEY:?set API_KEY in .env}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       ALLOWED_USER_IDS: ${ALLOWED_USER_IDS:-[]}
       DB_URL: postgresql+asyncpg://macalla:${DB_PASSWORD}@postgres:5432/macalla
       REDIS_URL: redis://redis:6379/0
@@ -69,6 +70,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
       WHISPER_MODEL: ${WHISPER_MODEL:-small}
       QUEUE_NAME: macalla-tasks
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # The worker needs the synchronous psycopg driver.
       DB_URL: postgresql+psycopg://macalla:${DB_PASSWORD}@postgres:5432/macalla
       REDIS_URL: redis://redis:6379/0
@@ -91,7 +93,7 @@ services:
     # A model call in progress must finish and be counted.
     stop_grace_period: 60s
     # The image's default command also requeues videos, which belongs to the video worker only.
-    command: ["sh", "-c", "exec rq worker --url \"$$REDIS_URL\" \"$$QUEUE_NAME\""]
+    command: ["sh", "-c", "exec rq worker -c app.worker --url \"$$REDIS_URL\" \"$$QUEUE_NAME\""]
     # A voice message is written to a temporary file, which must not outlive the container on disk.
     tmpfs:
       - /tmp
@@ -99,6 +101,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
       VOICE_WHISPER_MODEL: ${VOICE_WHISPER_MODEL:-small}
       QUEUE_NAME: macalla-fast
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DB_URL: postgresql+psycopg://macalla:${DB_PASSWORD}@postgres:5432/macalla
       REDIS_URL: redis://redis:6379/0
     depends_on:
@@ -119,6 +122,7 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       API_KEY: ${API_KEY}
       API_URL: http://api:8000
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       ALLOWED_USER_IDS: ${ALLOWED_USER_IDS:-[]}
       REDIS_URL: redis://redis:6379/0
     depends_on:

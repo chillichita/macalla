@@ -17,6 +17,8 @@ class Settings(BaseSettings):
 
     queue_name: str = "macalla-tasks"
 
+    log_level: str = "INFO"
+
     whisper_model: str = "small"
     voice_whisper_model: str = "small"
 

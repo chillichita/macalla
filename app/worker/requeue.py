@@ -10,7 +10,8 @@ from app.db.session import get_sync_sessionmaker
 from app.shared.jobs import enqueue_video
 from app.worker.infra import get_redis
 
-log = logging.getLogger(__name__)
+# Not __name__, which is "__main__" when the module is run.
+log = logging.getLogger("app.worker.requeue")
 STALE_MARGIN = 600
 # This many requeues of a 'processing' row are allowed within REQUEUE_TTL, because such a job started and died.
 MAX_REQUEUES = 2
@@ -59,5 +60,4 @@ def requeue_stale(queue=None) -> int:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
     log.info("requeued %s stale videos", requeue_stale())

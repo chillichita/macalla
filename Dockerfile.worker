@@ -18,4 +18,4 @@ RUN mkdir -p /home/app/.cache/huggingface && chown -R app:app /home/app/.cache
 COPY --chown=app:app app ./app
 USER app
 # Requeue stale rows now and every 10 min, ignoring failures; exec makes rq PID 1, so that it receives SIGTERM.
-CMD ["sh", "-c", "python -m app.worker.requeue; (while sleep 600; do python -m app.worker.requeue; done) & exec rq worker --with-scheduler --url \"$REDIS_URL\" \"$QUEUE_NAME\""]
+CMD ["sh", "-c", "python -m app.worker.requeue; (while sleep 600; do python -m app.worker.requeue; done) & exec rq worker -c app.worker --with-scheduler --url \"$REDIS_URL\" \"$QUEUE_NAME\""]

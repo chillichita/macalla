@@ -3,7 +3,9 @@ from fastapi import FastAPI
 from app.api import ask, deferred, errors, prefs, voice
 from app.api.routes import router
 from app.config import settings
+from app.shared.logs import setup_logging
 
+setup_logging()
 if not settings.api_key:
     raise RuntimeError("API_KEY is not set")
 

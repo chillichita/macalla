@@ -15,6 +15,7 @@ from app.bot.language import LanguageMiddleware, menu
 from app.bot.messages import DEFAULT_LANG
 from app.bot.store import Store
 from app.config import settings
+from app.shared.logs import setup_logging
 
 log = logging.getLogger("macalla.bot")
 
@@ -28,7 +29,7 @@ async def set_menu(bot) -> None:
 
 
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    setup_logging()
     if not settings.telegram_bot_token:
         log.error("TELEGRAM_BOT_TOKEN is empty")
         raise SystemExit(1)
