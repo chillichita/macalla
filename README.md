@@ -62,7 +62,7 @@ So I built one: forward a link to the bot, and it replies with a short summary a
 
 **Worker:** RQ · yt-dlp · ffmpeg · faster-whisper · Anthropic SDK (`claude-haiku-5-5`) · sync SQLAlchemy + psycopg 3
 
-**Database:** PostgreSQL 17 (`pgvector/pgvector:pg17`) · Alembic · `pg_trgm` search index
+**Database:** PostgreSQL 17 (`pgvector/pgvector:pg17`) · Alembic · full-text search index
 
 **Queue and events:** Redis 7 · RQ jobs · Redis Streams
 
@@ -174,6 +174,16 @@ Run the base file only, so Postgres and Redis publish no ports:
 ```powershell
 docker compose -f docker-compose.yml up -d
 ```
+Compose does not run migrations. To update a running server: back it up, then
+
+```bash
+git pull --ff-only origin main
+docker compose -f docker-compose.yml up --build -d
+docker compose -f docker-compose.yml run --rm \
+  -v "$PWD/alembic.ini:/app/alembic.ini:ro" -v "$PWD/migrations:/app/migrations:ro" \
+  worker sh -c "alembic upgrade head && alembic current"
+docker compose -f docker-compose.yml ps
+```
 
 ### Local development
 
@@ -196,14 +206,19 @@ Lint: `ruff check app tests migrations`. Architecture rules (which layer may imp
 
 ## Backups
 
-On Windows with PowerShell 7.4+ and [age](https://github.com/FiloSottile/age): `age-keygen -o key.txt` once, keep the key outside the backup folder, then
+A backup is a `pg_dump` file encrypted with [age](https://github.com/FiloSottile/age) for a public recipient key. Create the key pair once with `age-keygen -o key.txt` (add `-pq` for a post-quantum key, which needs age 1.3+). Keep `key.txt` off the server, outside the repository and away from the copies: the server only needs the public recipient.
+
+**Server (Linux):** `scripts/backup.sh` dumps the database from the Postgres container, encrypts it, writes it to a mounted backup disk and keeps the newest 14 copies. It refuses to run when the disk is not mounted. Run it daily from cron.
+
+**Second copy (Windows, PowerShell 7.4+):** `scripts\pull-server-backup.ps1` copies new backups from the server over SSH (a dedicated key) into a cloud-synced folder and keeps 30. Run it from Task Scheduler at logon and daily.
+
+**Check a copy:** restore it into a throwaway container; the working database is not touched.
 
 ```powershell
-scripts\backup.ps1 -Target <synced folder> -Recipient <public key>   # keeps the newest 7 copies
-scripts\restore-check.ps1 -Backup <file.dump.age> -KeyFile key.txt   # restores into a throwaway container
+scripts\restore-check.ps1 -Backup <file.dump.age> -KeyFile key.txt
 ```
 
-Run the first one daily with Task Scheduler; Docker must be running at that time.
+`scripts\backup.ps1` does the same dump for a local Docker stack on Windows (`-Target <synced folder> -Recipient <public key>`, keeps 7 copies).
 
 ## Process & Learnings
 
