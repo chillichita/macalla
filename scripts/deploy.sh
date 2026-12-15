@@ -49,8 +49,8 @@ main() {
   local total running
   total=$("${compose[@]}" config --services | wc -l)
   running=$("${compose[@]}" ps --status running --services | wc -l)
-  echo "==> Log lines that mention errors (review them):"
-  "${compose[@]}" logs --tail 30 api worker fast-worker bot | grep -iE 'error|traceback' || echo "none"
+  echo "==> Errors in the logs since the start (review them):"
+  "${compose[@]}" logs --since 2m api worker fast-worker bot | grep -E ' ERROR |Traceback' || echo "none"
 
   if [ "$running" -ne "$total" ]; then
     echo "ERROR: $running of $total services are running" >&2
