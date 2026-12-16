@@ -462,3 +462,18 @@ def test_link_after_a_lost_timeout_is_taken_as_a_video(kind):
     assert len(w.api.names("post_link")) == 1 and w.api.names(METHOD[kind]) == []
     assert w.api.searched == [] and w.mode() is None
     assert TIMED_OUT[kind] not in [plain(m.text) for m in new]
+
+
+def test_search_over_the_count_cap_shows_the_total_with_a_plus():
+    w = B(video(title="борщ"))
+    found = w.api.search
+
+    async def capped(tg, q, limit=10, offset=0):
+        return {**await found(tg, q, limit, offset), "total": 1000, "capped": True}
+
+    w.api.search = capped
+
+    (m,) = w.say("борщ")
+
+    assert header(w, m.id) == "По запросу «борщ»: 1000+"
+    assert lines(w.chat.msgs[m.id].text)[-1] == "Показано 1–1 из 1000+"

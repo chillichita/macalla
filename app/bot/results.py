@@ -97,7 +97,7 @@ def _found_line(match: dict | None) -> str | None:
     return t(lang(), f"found_{field}", text=text)
 
 
-def results_text(items: list[dict], offset: int, total: int, head: str, *, search: bool = False,
+def results_text(items: list[dict], offset: int, total: int | str, head: str, *, search: bool = False,
                  notes: tuple[str, ...] = ()) -> str:
     """A search shows where each video was found; the other lists show the start of the summary."""
     lines = [f"<b>{head}</b>", *notes]
@@ -182,6 +182,7 @@ async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: in
         await ui.edit(bot, chat, msg, card_text(lang(), named), ui.card_kb(named))
         return
     items, total = data["items"], data["total"]
+    shown = f"{total}+" if data.get("capped") else total
     # "Try another word" would mislead a user who has nothing saved yet.
     empty_archive = q and not items and not (await api.list_videos(tg, 1))["total"]
     search = {"q": q, "offset": offset, "errors": errors, **({"processing": True} if processing else {})}
@@ -200,11 +201,11 @@ async def show_results(bot, api: ApiClient, state: FSMContext, tg: int, chat: in
             await ui.edit(bot, chat, msg, t(lang(), key), ui.keyboard(_filter_row(selected)))
         return
     if q:
-        head = t(lang(), "results_head_q", q=cut(q, 60, collapse=True), total=total)
+        head = t(lang(), "results_head_q", q=cut(q, 60, collapse=True), total=shown)
     else:
         head = t(lang(), f"results_head_{FILTERS[selected]}", total=total)
     notes = tuple(t(lang(), f"search_{x}") for x in ("truncated", "partial") if q and data.get(x))
-    text = results_text(items, offset, total, head, search=bool(q), notes=notes)
+    text = results_text(items, offset, shown, head, search=bool(q), notes=notes)
     kb = results_kb(items, offset, total, None if q else selected, named["id"] if named else None, tags,
                     ask=_askable(q))
     await ui.edit(bot, chat, msg, f"{hint}\n{text}" if hint else text, kb)
