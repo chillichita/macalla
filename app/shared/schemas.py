@@ -92,6 +92,8 @@ class VideoOut(BaseModel):
 class VideoList(BaseModel):
     items: list[VideoOut]
     total: int
+    # A search stops counting at its cap; the bot shows the total with a "+".
+    capped: bool = False
     partial: bool = False
     truncated: bool = False
     tags: list[TagCount] = []

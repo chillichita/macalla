@@ -38,11 +38,11 @@ def test_english_plural(n, word):
 
 @pytest.mark.parametrize("label", ["Based on speech", "Based on the description", "Based on speech and description"])
 def test_english_source_label_is_left_out_of_the_summary(label):
-    from app.db.models import SEARCH_EXPR
+    from app.db.models import SEARCH_VECTOR
     from app.shared.summary import without_label
 
     assert without_label(f"{label}: text") == "text"
-    assert label in SEARCH_EXPR
+    assert label in SEARCH_VECTOR
 
 
 @pytest.mark.parametrize("query,words", [("в волосы", ["волосы"]), ("советы по уборке", ["советы", "уборке"]),

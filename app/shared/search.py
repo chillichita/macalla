@@ -5,9 +5,11 @@ import re
 MAX_WORDS = 10
 # The API refuses a longer search query.
 SEARCH_MAX = 200
-# Both sides of a comparison are translated with this pair; SEARCH_EXPR in the models repeats it in SQL.
+# Both sides of a tag name comparison are translated with this pair.
 SIGNS, PLAIN_SIGNS = "ёЁ’ʼ", "еЕ''"
 _TABLE = str.maketrans(SIGNS, PLAIN_SIGNS)
+# The search vector in the models translates with this pair: yo becomes ye, the apostrophes are dropped.
+VECTOR_SIGNS, VECTOR_PLAIN = "ёЁ’ʼ'", "еЕ"
 SERVICE_WORDS = frozenset((
     "найди", "найти", "знайди", "знайти", "покажи", "видео", "відео", "ролик", "мне", "мені", "про", "о", "об", "за",
     "то", "как", "як", "где", "де", "что", "що",
@@ -53,3 +55,20 @@ def search_query(text: str) -> str:
     if len(text) <= SEARCH_MAX:
         return text
     return (" ".join(query_words(text)[0]) or text)[:SEARCH_MAX]
+
+
+def split_numbers(text: str) -> str:
+    """Put a space for a hyphen before a digit: the parser of the database reads "iphone-15" as "iphone" and "-15"."""
+    return re.sub(r"-(?=[0-9])", " ", text)
+
+
+def ts_query(text: str, prefix: bool) -> str:
+    """Write a normalized term as to_tsquery input: one quoted phrase, matched by word start when prefix is set.
+
+    An empty string means the term has nothing to search in the text: to_tsquery refuses an empty phrase.
+    """
+    # Inside quotes only the quote and the backslash are special; the parser of the database splits the rest.
+    inner = split_numbers(text.replace("'", "").replace("\\", " ")).strip()
+    if not inner:
+        return ""
+    return f"'{inner}':*" if prefix else f"'{inner}'"

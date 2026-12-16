@@ -136,7 +136,7 @@ async def _search_list(s: AsyncSession, user: User, q: str, where: list, limit: 
         # The transcript is read to find the match, and a list does not send it.
         out.transcript = None
         out.match = where_found(video, out.ai_tags + out.user_tags, found.terms)
-    return VideoList(items=items, total=found.total, partial=found.partial, truncated=found.truncated,
+    return VideoList(items=items, total=found.total, capped=found.capped, partial=found.partial, truncated=found.truncated,
                      tags=await matched_tags(s, user, found.terms))
 
 

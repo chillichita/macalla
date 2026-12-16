@@ -5,6 +5,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     DateTime,
     FetchedValue,
     Float,
@@ -16,10 +17,12 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
-    text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, TSVECTOR, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.shared.search import VECTOR_PLAIN, VECTOR_SIGNS
+from app.shared.summary import LABEL_PATTERN
 
 # Deterministic constraint names let Alembic drop or alter them later.
 NAMING = {
@@ -30,16 +33,20 @@ NAMING = {
     "ix": "ix_%(table_name)s_%(column_0_name)s",
 }
 
-# Search queries must use this exact expression to hit ix_videos_search_trgm.
-SEARCH_EXPR = (
-    "(translate(coalesce(title, '') || ' ' || coalesce(ai_title, '') || ' ' || coalesce(author, '') || ' '"
-    " || coalesce(transcript, '') || ' '"
+# One weighted vector per video: A titles, B author, C summary and note, D speech; the head migration repeats it.
+def _words(expr: str, weight: str) -> str:
+    # The apostrophes are dropped, or the parser would split a word like "п'ять" in two.
+    words = f"translate(regexp_replace({expr}, '-(?=[0-9])', ' ', 'g'), '{VECTOR_SIGNS.replace("'", "''")}', '{VECTOR_PLAIN}')"
+    return f"setweight(to_tsvector('simple'::regconfig, {words}), '{weight}'::\"char\")"
+
+
+SEARCH_VECTOR = " || ".join(_words(expr, weight) for expr, weight in (
+    ("coalesce(title, '') || ' ' || coalesce(ai_title, '')", "A"),
+    ("coalesce(author, '')", "B"),
     # The source label of a summary is left out, or a search for "speech" would find nearly every video.
-    " || regexp_replace(coalesce(ai_summary, ''),"
-    " '^(По речи и описанию|По речи|По описанию|За мовленням і описом|За мовленням|За описом|Based on speech and description|Based on speech|Based on the description): ', '') || ' '"
-    " || coalesce(user_note, ''),"
-    " 'ёЁ’ʼ', 'еЕ'''''))"
-)
+    (f"regexp_replace(coalesce(ai_summary, ''), '{LABEL_PATTERN}', '') || ' ' || coalesce(user_note, '')", "C"),
+    ("coalesce(transcript, '')", "D"),
+))
 
 TS = dict(type_=DateTime(timezone=True), server_default=func.now())
 
@@ -71,10 +78,7 @@ class Video(Base):
         Index("ix_videos_url_hash", "url_hash"),
         Index("ix_videos_status", "status"),
         Index("ix_videos_created_at", "created_at"),
-        # gin_trgm_ops stays in the expression because SQLAlchemy ignores postgresql_ops there.
-        Index(
-            "ix_videos_search_trgm", text(SEARCH_EXPR + " gin_trgm_ops"), postgresql_using="gin"
-        ),
+        Index("ix_videos_search_vector", "search_vector", postgresql_using="gin"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -109,6 +113,7 @@ class Video(Base):
     llm_output_tokens: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(**TS)
     updated_at: Mapped[datetime] = mapped_column(onupdate=func.now(), **TS)
+    search_vector: Mapped[str | None] = mapped_column(TSVECTOR, Computed(SEARCH_VECTOR, persisted=True), deferred=True)
 
 
 class Tag(Base):

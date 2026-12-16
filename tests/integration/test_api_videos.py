@@ -96,22 +96,17 @@ def test_search_finds_substring_in_title(api):
     assert search(api, "uniquetitle") == [v]
 
 
-def test_search_percent_is_literal(api):
-    a = api.seed_video(transcript="sale is 100% off")
-    api.seed_video(transcript="plain text without it")
-    assert search(api, "%") == [a]
+@pytest.mark.parametrize("q", ["%", "\\", "'", "\\'", ":*", "!&|()"])
+def test_search_of_signs_alone_finds_nothing(api, q):
+    api.seed_video(transcript="sale is 100% off, path c:\\dir, it's (a|b) & !c")
+    r = api.request("GET", "/api/videos", params={"q": q})
+    assert r.status_code == 200 and r.json()["total"] == 0
 
 
 def test_search_underscore_is_literal(api):
     a = api.seed_video(transcript="snake a_b case")
     api.seed_video(transcript="axb should not match")
     assert search(api, "a_b") == [a]
-
-
-def test_search_backslash_is_literal(api):
-    a = api.seed_video(transcript=r"path c:\dir here")
-    api.seed_video(transcript="no slashes")
-    assert search(api, "\\") == [a]
 
 
 def test_search_sql_injection_string_returns_empty_and_keeps_table(api):
@@ -133,21 +128,19 @@ def test_search_total_matches_filter(api):
     assert api.request("GET", "/api/videos", params={"q": "cat"}).json()["total"] == 2
 
 
-def test_search_query_can_use_the_trigram_index(api):
-    # SEARCH_EXPR must be the exact expression of ix_videos_search_trgm.
+def test_search_query_can_use_the_vector_index(api):
+    from sqlalchemy import select, text
     from sqlalchemy.dialects import postgresql
 
-    from app.db.models import SEARCH_EXPR
+    from app.api.search import Term, _in_text
+    from app.db.models import Video
 
-    expr = SEARCH_EXPR if isinstance(SEARCH_EXPR, str) else str(
-        SEARCH_EXPR.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
-    )
-    from sqlalchemy import text
-
+    query = select(Video.id).where(_in_text(Term("привет", "")))
+    sql = str(query.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
     with api.sync.begin() as c:
         c.execute(text("SET LOCAL enable_seqscan = off"))
-        plan = "\n".join(r[0] for r in c.execute(text(f"EXPLAIN SELECT id FROM videos WHERE {expr} ILIKE '%привет%'")))
-    assert "ix_videos_search_trgm" in plan, plan
+        plan = "\n".join(r[0] for r in c.execute(text("EXPLAIN " + sql)))
+    assert "ix_videos_search_vector" in plan, plan
 
 
 def test_tag_filter_with_several_tags_requires_all(api):

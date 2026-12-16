@@ -138,3 +138,28 @@ def test_stem_keeps_a_prefix_of_at_least_three_letters(word):
 )
 def test_stem_word_with_other_characters_than_russian_or_ukrainian_letters_is_unchanged(word):
     assert stem(word) == word
+
+
+@pytest.mark.parametrize("q,text,shown", [
+    ("кот", "скот пасётся " + "а " * 60 + "вот кот спит", "кот спит"),
+    ("п'ять", "слово " * 30 + "їх пʼять " + "слово " * 30, "пʼять"),
+    ("пять", "слово " * 30 + "їх п'ять " + "слово " * 30, "п'ять"),
+    ("#два_слова", "смотри два слова тут", "два слова"),
+    ("bar", "foo_bar", "foo_bar"),
+    ("15", "новый iphone-15", "iphone-15"),
+])
+def test_where_found_shows_the_word_the_search_vector_matched(q, text, shown):
+    from app.api.search import parse, where_found
+    from app.db.models import Video
+
+    found = where_found(Video(transcript=text), [], parse(q)[0])
+
+    assert found["field"] == "transcript" and shown in found["text"]
+
+
+@pytest.mark.parametrize("q,text", [("кот", "скот"), ("#два_слова", "два словами"), ("ять", "п'ять")])
+def test_where_found_ignores_a_match_inside_a_word(q, text):
+    from app.api.search import parse, where_found
+    from app.db.models import Video
+
+    assert where_found(Video(transcript=text), [], parse(q)[0]) is None

@@ -15,7 +15,10 @@ def with_driver(url: str | URL, driver: str) -> URL:
 # Engines are built lazily: nothing connects at import, and each forked RQ work-horse gets its own pool.
 @cache
 def get_async_sessionmaker() -> async_sessionmaker:
-    return async_sessionmaker(create_async_engine(with_driver(settings.db_url, "asyncpg"), pool_pre_ping=True, hide_parameters=True), expire_on_commit=False)
+    return async_sessionmaker(create_async_engine(
+        # JIT compiling costs more than it saves on these short queries.
+        with_driver(settings.db_url, "asyncpg"), pool_pre_ping=True, hide_parameters=True,
+        connect_args={"server_settings": {"jit": "off"}}), expire_on_commit=False)
 
 
 @cache

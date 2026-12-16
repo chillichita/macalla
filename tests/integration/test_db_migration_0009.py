@@ -5,7 +5,7 @@ from alembic import command
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
-from integration.test_db_migration_0006 import clear, index_def, search_expr
+from integration.test_db_migration_0006 import clear, found, index_def
 
 NEW_COLUMNS = [("users", "summary_language"), ("videos", "original_language")]
 UK_LABELS = ["За мовленням: ", "За описом: ", "За мовленням і описом: "]
@@ -32,8 +32,8 @@ def add_video(c, user_id: int, **cols) -> None:
     c.execute(text(f"insert into videos({names}) values ({values})"), cols)
 
 
-def test_head_is_0012(cfg):
-    assert ScriptDirectory.from_config(cfg).get_current_head() == "0012"
+def test_head_is_0013(cfg):
+    assert ScriptDirectory.from_config(cfg).get_current_head() == "0013"
 
 
 @pytest.mark.parametrize("table,name", [("users", "language"), *NEW_COLUMNS])
@@ -119,15 +119,19 @@ def test_migration_0009_changes_the_search_index_and_downgrade_restores_the_old_
     assert restored == old and again == new
 
 
-def test_search_expression_of_the_models_is_the_one_of_the_head_index(engine):
-    head = index_def(engine)
+def test_search_vector_of_the_models_is_the_one_of_the_head_column(engine):
+    from app.db.models import SEARCH_VECTOR
+
+    expr = text("select pg_get_expr(d.adbin, d.adrelid) from pg_attrdef d join pg_attribute a"
+                " on a.attrelid = d.adrelid and a.attnum = d.adnum where d.adrelid = 'videos'::regclass and a.attname = :c")
     with engine.connect() as c:
-        c.execute(text(f"create index ix_model_expr on videos using gin ({search_expr()} gin_trgm_ops)"))
-        model = c.execute(text("select indexdef from pg_indexes where indexname='ix_model_expr'")).scalar_one()
+        head = c.execute(expr, {"c": "search_vector"}).scalar_one()
+        c.execute(text(f"alter table videos add column model_vector tsvector generated always as ({SEARCH_VECTOR}) stored"))
+        model = c.execute(expr, {"c": "model_vector"}).scalar_one()
         c.rollback()
 
-    assert "мовлен" in head
-    assert model.replace("ix_model_expr", "ix_videos_search_trgm") == head
+    assert "мовлен" in head and "Based on" in head
+    assert model == head
 
 
 @pytest.mark.parametrize("label", UK_LABELS)
@@ -135,15 +139,8 @@ def test_search_expression_skips_a_ukrainian_source_label_and_keeps_the_text(eng
     try:
         with engine.begin() as c:
             add_video(c, add_user(c, 905), ai_summary=label + "як зварити борщ.")
-        with engine.connect() as c:
-            found = [
-                c.exec_driver_sql(
-                    f"select count(*) from videos where {search_expr().replace('%', '%%')} ilike %(p)s",
-                    {"p": f"%{part}%"},
-                ).scalar_one()
-                for part in (label.rstrip(": "), "борщ")
-            ]
+        counts = [found(engine, part) for part in (label.rstrip(": "), "борщ")]
     finally:
         clear(engine)
 
-    assert found == [0, 1]
+    assert counts == [0, 1]

@@ -9,7 +9,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import Base, User, Video
-from integration.test_db_migration_0006 import search_expr
+from integration.test_db_migration_0006 import index_def
 
 
 def hsh(c="a"):
@@ -140,18 +140,33 @@ def test_invalid_tag_origin_rejected(s):
         s.execute(text("insert into video_tags values (:v,:t,'robot')"), {"v": v.id, "t": tid})
 
 
-def test_search_uses_trigram_index(s):
+def test_search_uses_the_vector_index(s):
     s.execute(text("SET LOCAL enable_seqscan = off"))
-    plan = "\n".join(r[0] for r in s.execute(text(f"EXPLAIN SELECT id FROM videos WHERE {search_expr()} % 'привет'")))
-    assert "Index Scan" in plan or "Bitmap Index Scan" in plan, plan
-    assert "Seq Scan" not in plan, plan
+    q = "EXPLAIN SELECT id FROM videos WHERE search_vector @@ to_tsquery('simple', 'привет:*')"
+    plan = "\n".join(r[0] for r in s.execute(text(q)))
+    assert "ix_videos_search_vector" in plan and "Seq Scan" not in plan, plan
 
 
 def test_search_index_definition(s):
-    d = s.execute(text("select indexdef from pg_indexes where indexname = 'ix_videos_search_trgm'")).scalar().lower()
-    assert "using gin" in d and "gin_trgm_ops" in d
+    d = s.execute(text("select indexdef from pg_indexes where indexname = 'ix_videos_search_vector'")).scalar().lower()
+    assert "using gin" in d and "(search_vector)" in d
+    expr = s.execute(text("select generation_expression from information_schema.columns"
+                          " where table_name = 'videos' and column_name = 'search_vector'")).scalar()
     for col in ("title", "ai_title", "author", "transcript", "ai_summary", "user_note"):
-        assert col in d
+        assert col in expr
+
+
+def test_migration_0013_downgrade_brings_back_the_trigram_index(cfg, engine):
+    try:
+        command.downgrade(cfg, "0012")
+        old = index_def(engine)
+        with engine.connect() as c:
+            gone = c.execute(text("select count(*) from information_schema.columns"
+                                  " where table_name = 'videos' and column_name = 'search_vector'")).scalar_one()
+    finally:
+        command.upgrade(cfg, "head")
+
+    assert "gin_trgm_ops" in old and "Based on speech" in old and gone == 0
 
 
 def test_sync_and_async_sessions_work(dburl, engine, monkeypatch):
@@ -173,6 +188,14 @@ def test_sync_and_async_sessions_work(dburl, engine, monkeypatch):
 
 
 def _check_sessions(sess, engine):
+    async def jit() -> str:
+        async with sess.get_async_sessionmaker()() as s:
+            shown = await s.scalar(text("SHOW jit"))
+        await sess.get_async_sessionmaker().kw["bind"].dispose()
+        return shown
+
+    assert asyncio.run(jit()) == "off"
+    sess.get_async_sessionmaker.cache_clear()
     with sess.get_sync_sessionmaker()() as ss:
         ss.add(User(telegram_id=111))
         ss.commit()

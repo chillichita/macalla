@@ -74,11 +74,12 @@ def test_search_ignores_signs_around_a_word(api):
     assert got(listing(api, "«alpha» (bravo).")) == [v]
 
 
-def test_search_query_without_words_is_searched_as_one_string(api):
-    v = api.seed_video(transcript="wait... what")
-    api.seed_video(transcript="plain. text")
+def test_search_query_without_letters_or_digits_finds_nothing(api):
+    api.seed_video(transcript="wait... what")
 
-    assert got(listing(api, "...")) == [v]
+    body = listing(api, "...")
+
+    assert got(body) == [] and body["total"] == 0
 
 
 @pytest.mark.parametrize(
@@ -199,8 +200,10 @@ def test_search_orders_by_the_best_field_before_the_date(api):
 
     body = listing(api, "alpha")
 
-    assert got(body) == ids
-    assert [i["match"]["field"] for i in body["items"]] == [f for f, _ in FIELDS]
+    # A summary and a note share one weight, so the newer of the two comes first.
+    order = [0, 1, 2, 4, 3, 5]
+    assert got(body) == [ids[i] for i in order]
+    assert [i["match"]["field"] for i in body["items"]] == [FIELDS[i][0] for i in order]
 
 
 def test_search_orders_videos_of_one_field_newest_first(api):
@@ -526,3 +529,37 @@ def test_search_hash_query_of_a_two_word_tag_names_the_tag_it_matched(api):
 
     assert body["items"][0]["match"] == {"field": "tag", "text": "два слова"}
     assert body["tags"] == [{"name": "два слова", "count": 1}]
+
+
+def test_search_stops_counting_at_the_cap_and_says_so(api, monkeypatch):
+    monkeypatch.setattr("app.api.search.COUNT_CAP", 2)
+    ids = [api.seed_video(title="alpha") for _ in range(3)]
+
+    body = listing(api, "alpha")
+
+    assert body["total"] == 2 and body["capped"] is True and sorted(got(body)) == sorted(ids)
+
+
+def test_search_with_as_many_videos_as_the_cap_is_not_capped(api, monkeypatch):
+    monkeypatch.setattr("app.api.search.COUNT_CAP", 2)
+    for _ in range(2):
+        api.seed_video(title="alpha")
+
+    body = listing(api, "alpha")
+
+    assert body["total"] == 2 and body["capped"] is False
+
+
+@pytest.mark.parametrize("q", ["15", "iphone 15", "iphone-15", "#iphone-15"])
+def test_search_finds_a_number_written_after_a_hyphen(api, q):
+    v = api.seed_video(transcript="новый iphone-15 вышел")
+
+    body = listing(api, q)
+
+    assert got(body) == [v] and body["items"][0]["match"]["field"] == "transcript"
+
+
+def test_search_reads_a_backslash_as_a_word_break(api):
+    v = api.seed_video(transcript="path a\\b here")
+
+    assert got(listing(api, "a\\b")) == [v]

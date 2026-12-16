@@ -3,7 +3,6 @@
 import pytest
 from alembic import command
 from sqlalchemy import text
-from sqlalchemy.dialects import postgresql
 
 TITLE = "Ёжик м’яч"
 AUTHOR = "мʼята ёлкин"
@@ -16,12 +15,13 @@ def index_def(engine) -> str:
         ).scalar_one()
 
 
-def search_expr() -> str:
-    from app.db.models import SEARCH_EXPR
+def found(engine, part: str) -> int:
+    """Count the videos whose search vector holds the part by word start, the way the API asks for it."""
+    from app.shared.search import normalize, ts_query
 
-    if isinstance(SEARCH_EXPR, str):
-        return SEARCH_EXPR
-    return str(SEARCH_EXPR.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    with engine.connect() as c:
+        return c.execute(text("select count(*) from videos where search_vector @@ to_tsquery('simple', :q)"),
+                         {"q": ts_query(normalize(part), prefix=True)}).scalar_one()
 
 
 def insert_video(engine) -> None:
@@ -79,11 +79,7 @@ def test_migration_0006_leaves_the_stored_texts_unchanged_both_ways(cfg, engine)
 def test_search_expression_holds_title_and_author_with_one_sign_for_yo_and_apostrophes(engine, part):
     try:
         insert_video(engine)
-        with engine.connect() as c:
-            n = c.exec_driver_sql(
-                f"select count(*) from videos where {search_expr().replace('%', '%%')} ilike %(p)s",
-                {"p": f"%{part}%"},
-            ).scalar_one()
+        n = found(engine, part)
     finally:
         clear(engine)
 

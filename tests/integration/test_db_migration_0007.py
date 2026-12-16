@@ -4,7 +4,7 @@ import pytest
 from alembic import command
 from sqlalchemy import text
 
-from integration.test_db_migration_0006 import clear, index_def, search_expr
+from integration.test_db_migration_0006 import clear, found, index_def
 
 
 def column(engine):
@@ -84,11 +84,7 @@ def test_migration_0007_keeps_existing_rows_and_leaves_their_ai_title_empty(cfg,
 def test_search_expression_holds_ai_title_with_one_sign_for_yo_and_apostrophes(engine, part):
     try:
         insert(engine, ai_title="Ёжик м’яч")
-        with engine.connect() as c:
-            n = c.exec_driver_sql(
-                f"select count(*) from videos where {search_expr().replace('%', '%%')} ilike %(p)s",
-                {"p": f"%{part}%"},
-            ).scalar_one()
+        n = found(engine, part)
     finally:
         clear(engine)
 
